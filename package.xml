@@ -1,10 +1,10 @@
 <?xml version="1.0"?>
 <package format="3">
-  <name>revised_client_py</name>
+  <name>revised_planning_client_py</name>
   <version>0.1.0</version>
   <description>Python structured planning client for the revised Tesseract planning server.</description>
 
-  <maintainer email="exner@fzi.de">Felix Exner</maintainer>
+  <maintainer email="yasmine.makkaoui@ipa.fraunhofer.de">Yasmine</maintainer>
   <license>Apache-2.0</license>
 
   <buildtool_depend>ament_python</buildtool_depend>

@@ -4,7 +4,7 @@ import os
 from setuptools import find_packages, setup
 
 
-package_name = 'revised_client_py'
+package_name = 'revised_planning_client_py'
 
 
 setup(
@@ -28,8 +28,8 @@ setup(
     ],
     install_requires=['setuptools'],
     zip_safe=True,
-    maintainer='Felix Exner',
-    maintainer_email='exner@fzi.de',
+    maintainer='Yasmine',
+    maintainer_email='yasmine.makkaoui@ipa.fraunhofer.de',
     description=(
         'Python structured planning client for the revised Tesseract planning '
         'server.'
@@ -39,7 +39,7 @@ setup(
     entry_points={
         'console_scripts': [
             'revised_planning_client = '
-            'revised_client_py.revised_planning_client:main',
+            'revised_planning_client_py.revised_planning_client:main',
         ],
     },
 )

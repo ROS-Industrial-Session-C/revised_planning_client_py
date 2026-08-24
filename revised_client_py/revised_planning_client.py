@@ -1,0 +1,362 @@
+import math
+from typing import List, Optional
+
+from action_msgs.msg import GoalStatus
+import rclpy
+from rclpy.action import ActionClient
+from rclpy.duration import Duration
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy
+from rclpy.qos import HistoryPolicy
+from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import QoSProfile
+from rclpy.qos import ReliabilityPolicy
+from sensor_msgs.msg import JointState
+from tesseract_planning_instruction_msgs.action import GetMotionPlan
+from tesseract_planning_instruction_msgs.msg import CartesianWaypoint
+from tesseract_planning_instruction_msgs.msg import CompositeInstruction
+from tesseract_planning_instruction_msgs.msg import ManipulatorInfo
+from tesseract_planning_instruction_msgs.msg import MoveInstruction
+from tesseract_planning_instruction_msgs.msg import StateWaypoint
+from trajectory_msgs.msg import JointTrajectory
+
+
+class RevisedPlanningClient(Node):
+
+    def __init__(self) -> None:
+        super().__init__('revised_planning_client')
+
+        self._action_name = self.declare_parameter(
+            'action_name', 'tesseract_get_structured_motion_plan'
+        ).value
+        self._trajectory_topic = self.declare_parameter(
+            'trajectory_topic', '/legacy_joint_trajectory_workbench'
+        ).value
+        self._monitor_namespace = self.declare_parameter(
+            'monitor_namespace', 'tesseract_ros2_planning_playground'
+        ).value
+        self._task_name = self.declare_parameter(
+            'task_name', 'TrajOptPipeline'
+        ).value
+        self._executor_name = self.declare_parameter(
+            'executor_name', 'TaskflowExecutor'
+        ).value
+        self._manipulator = self.declare_parameter(
+            'manipulator', 'ur_arm'
+        ).value
+        self._working_frame = self.declare_parameter(
+            'working_frame', 'base_link'
+        ).value
+        self._tcp_frame = self.declare_parameter('tcp_frame', 'tool0').value
+        self._linear = self.declare_parameter('linear', False).value
+        self._request_timeout = self.declare_parameter(
+            'request_timeout', 90.0
+        ).value
+        self._joint_names = self.declare_parameter(
+            'joint_names',
+            [
+                'shoulder_pan_joint',
+                'shoulder_lift_joint',
+                'elbow_joint',
+                'wrist_1_joint',
+                'wrist_2_joint',
+                'wrist_3_joint',
+            ],
+        ).value
+        self._target_position = self.declare_parameter(
+            'target_position', [0.40, -0.20, 0.45]
+        ).value
+        self._target_orientation = self.declare_parameter(
+            'target_orientation', [0.0, 1.0, 0.0, 0.0]
+        ).value
+
+        self._validate_parameters()
+
+        trajectory_qos = QoSProfile(
+            history=HistoryPolicy.KEEP_LAST,
+            depth=1,
+            reliability=ReliabilityPolicy.RELIABLE,
+            durability=DurabilityPolicy.TRANSIENT_LOCAL,
+        )
+        self._trajectory_publisher = self.create_publisher(
+            JointTrajectory, self._trajectory_topic, trajectory_qos
+        )
+        self._action_client = ActionClient(
+            self, GetMotionPlan, self._action_name
+        )
+        self._joint_state_subscription = self.create_subscription(
+            JointState,
+            '/joint_states',
+            self._joint_state_callback,
+            qos_profile_sensor_data,
+        )
+
+        self._latest_joint_state: Optional[JointState] = None
+        self._goal_sent = False
+        self._finished = False
+        self._successful = False
+        self._result_timer = None
+        self._deadline = self.get_clock().now() + Duration(
+            seconds=self._request_timeout
+        )
+        self._send_timer = self.create_timer(0.2, self._try_send_goal)
+
+        self.get_logger().info(
+            f"Waiting for '{self._action_name}' and a complete "
+            '/joint_states message'
+        )
+
+    @property
+    def successful(self) -> bool:
+        return self._successful
+
+    def _validate_parameters(self) -> None:
+        if not self._joint_names:
+            raise RuntimeError('joint_names must not be empty')
+        if not self._trajectory_topic:
+            raise RuntimeError('trajectory_topic must not be empty')
+        if not self._monitor_namespace:
+            raise RuntimeError('monitor_namespace must not be empty')
+        if len(self._target_position) != 3:
+            raise RuntimeError('target_position must contain x, y, and z')
+        if len(self._target_orientation) != 4:
+            raise RuntimeError(
+                'target_orientation must contain x, y, z, and w'
+            )
+        if self._request_timeout <= 0.0:
+            raise RuntimeError('request_timeout must be greater than zero')
+
+    def _joint_state_callback(self, message: JointState) -> None:
+        self._latest_joint_state = message
+
+    def _get_start_positions(self) -> Optional[List[float]]:
+        joint_state = self._latest_joint_state
+        if joint_state is None or len(joint_state.name) != len(
+            joint_state.position
+        ):
+            return None
+
+        current_positions = dict(zip(joint_state.name, joint_state.position))
+        if any(name not in current_positions for name in self._joint_names):
+            return None
+
+        return [current_positions[name] for name in self._joint_names]
+
+    def _try_send_goal(self) -> None:
+        if self._goal_sent or self._finished:
+            return
+
+        if self.get_clock().now() > self._deadline:
+            self._finish(
+                False, 'Timed out waiting for the planning server or joint state'
+            )
+            return
+
+        start_positions = self._get_start_positions()
+        if start_positions is None or not self._action_client.server_is_ready():
+            return
+
+        try:
+            self._goal_sent = True
+            self._send_timer.cancel()
+
+            quaternion_norm = math.sqrt(
+                sum(value * value for value in self._target_orientation)
+            )
+            if quaternion_norm < 1e-9:
+                raise RuntimeError(
+                    'target_orientation is a zero-length quaternion'
+                )
+
+            manipulator_info = ManipulatorInfo()
+            manipulator_info.manipulator = self._manipulator
+            manipulator_info.working_frame = self._working_frame
+            manipulator_info.tcp_frame = self._tcp_frame
+
+            program = CompositeInstruction()
+            program.profile = 'DEFAULT'
+            program.manipulator_info = manipulator_info
+
+            start_instruction = MoveInstruction()
+            start_instruction.move_type = MoveInstruction.FREESPACE
+            start_instruction.manipulator_info = manipulator_info
+            start_instruction.profile = 'DEFAULT'
+            start_waypoint = StateWaypoint()
+            start_waypoint.joint_names = self._joint_names
+            start_waypoint.position = start_positions
+            start_instruction.waypoint.state.append(start_waypoint)
+            program.instructions.append(start_instruction)
+
+            target_instruction = MoveInstruction()
+            target_instruction.move_type = (
+                MoveInstruction.LINEAR
+                if self._linear
+                else MoveInstruction.FREESPACE
+            )
+            target_instruction.manipulator_info = manipulator_info
+            target_instruction.profile = (
+                'LINEAR' if self._linear else 'DEFAULT'
+            )
+            target_waypoint = CartesianWaypoint()
+            target_waypoint.transform.position.x = self._target_position[0]
+            target_waypoint.transform.position.y = self._target_position[1]
+            target_waypoint.transform.position.z = self._target_position[2]
+            target_waypoint.transform.orientation.x = (
+                self._target_orientation[0] / quaternion_norm
+            )
+            target_waypoint.transform.orientation.y = (
+                self._target_orientation[1] / quaternion_norm
+            )
+            target_waypoint.transform.orientation.z = (
+                self._target_orientation[2] / quaternion_norm
+            )
+            target_waypoint.transform.orientation.w = (
+                self._target_orientation[3] / quaternion_norm
+            )
+            target_instruction.waypoint.cartesian.append(target_waypoint)
+            program.instructions.append(target_instruction)
+
+            goal = GetMotionPlan.Goal()
+            goal.request.task_name = self._task_name
+            goal.request.executor_name = self._executor_name
+            goal.request.program = program
+            goal.request.dotgraph = False
+            goal.request.debug = False
+            goal.request.save_io = False
+
+            self._result_deadline = self.get_clock().now() + Duration(
+                seconds=self._request_timeout
+            )
+            self._result_timer = self.create_timer(
+                0.5, self._check_result_timeout
+            )
+
+            motion_type = 'linear' if self._linear else 'freespace'
+            self.get_logger().info(
+                f'Sending structured {motion_type} request for '
+                f"'{self._manipulator}' to task '{self._task_name}'"
+            )
+            send_future = self._action_client.send_goal_async(
+                goal, feedback_callback=self._feedback_callback
+            )
+            send_future.add_done_callback(self._goal_response_callback)
+        except Exception as error:  # noqa: BLE001
+            self._finish(False, str(error))
+
+    def _goal_response_callback(self, future) -> None:
+        try:
+            goal_handle = future.result()
+            if not goal_handle.accepted:
+                self._finish(False, 'The planning server rejected the goal')
+                return
+
+            self.get_logger().info('Planning goal accepted')
+            result_future = goal_handle.get_result_async()
+            result_future.add_done_callback(self._result_callback)
+        except Exception as error:  # noqa: BLE001
+            self._finish(False, f'Failed to send planning goal: {error}')
+
+    def _feedback_callback(self, feedback_message) -> None:
+        self.get_logger().info(
+            f'Planning stage: {feedback_message.feedback.current_stage}'
+        )
+
+    def _check_result_timeout(self) -> None:
+        if not self._finished and self.get_clock().now() > self._result_deadline:
+            self._finish(False, 'Timed out waiting for the planning result')
+
+    def _result_callback(self, future) -> None:
+        try:
+            wrapped_result = future.result()
+            if wrapped_result.status != GoalStatus.STATUS_SUCCEEDED:
+                self._finish(
+                    False,
+                    'The structured GetMotionPlan action did not finish with '
+                    'SUCCEEDED',
+                )
+                return
+
+            response = wrapped_result.result.response
+            if not response.successful:
+                self._finish(
+                    False, f'Planning failed: {response.status_string}'
+                )
+                return
+
+            self._process_trajectory(response.trajectory)
+        except Exception as error:  # noqa: BLE001
+            self._finish(
+                False, f'Failed to process planning result: {error}'
+            )
+
+    def _process_trajectory(self, trajectory: JointTrajectory) -> None:
+        if not trajectory.joint_names or not trajectory.points:
+            raise RuntimeError('planning result contains an empty trajectory')
+
+        final_state = trajectory.points[-1]
+        if len(final_state.positions) != len(trajectory.joint_names):
+            raise RuntimeError('final trajectory point does not match joint_names')
+
+        duration = Duration.from_msg(final_state.time_from_start).nanoseconds / 1e9
+        self.get_logger().info(
+            f'Planning succeeded: {len(trajectory.points)} trajectory states, '
+            f'duration {duration:.3f} seconds'
+        )
+        for name, position in zip(
+            trajectory.joint_names, final_state.positions
+        ):
+            self.get_logger().info(f'  {name}: {position:.6f}')
+
+        if self._trajectory_publisher.get_subscription_count() == 0:
+            raise RuntimeError(
+                f'No JointTrajectory subscriber on {self._trajectory_topic}'
+            )
+
+        trajectory.header.stamp = self.get_clock().now().to_msg()
+        trajectory.header.frame_id = self._working_frame
+        self._trajectory_publisher.publish(trajectory)
+        if not self._trajectory_publisher.wait_for_all_acked(
+            Duration(seconds=0.5)
+        ):
+            raise RuntimeError('Timed out publishing the planned trajectory')
+
+        self._finish(True, 'Published the planned JointTrajectory')
+
+    def _finish(self, successful: bool, message: str) -> None:
+        if self._finished:
+            return
+
+        self._finished = True
+        self._successful = successful
+        self._send_timer.cancel()
+        if self._result_timer is not None:
+            self._result_timer.cancel()
+
+        if successful:
+            self.get_logger().info(message)
+        else:
+            self.get_logger().error(message)
+        rclpy.shutdown()
+
+
+def main(args=None) -> int:
+    rclpy.init(args=args)
+    client = None
+    try:
+        client = RevisedPlanningClient()
+        rclpy.spin(client)
+        return 0 if client.successful else 1
+    except KeyboardInterrupt:
+        return 1
+    except Exception as error:  # noqa: BLE001
+        rclpy.logging.get_logger('revised_planning_client').error(str(error))
+        return 1
+    finally:
+        if client is not None:
+            client.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

@@ -1,7 +1,11 @@
 revised_planning_client:
   ros__parameters:
     action_name: tesseract_get_structured_motion_plan
-    trajectory_topic: /legacy_joint_trajectory_workbench
+    trajectory_output: tesseract
+    legacy_trajectory_topic: /legacy_joint_trajectory_workbench
+    tesseract_trajectory_topic: /tesseract_joint_trajectory_workbench
+    trajectory_conversion_service: /trajectory_conversion/ros_to_tesseract
+    trajectory_conversion_timeout: 5.0
     monitor_namespace: tesseract_ros2_planning_playground
     task_name: TrajOptPipeline
     executor_name: TaskflowExecutor
@@ -15,7 +19,7 @@ revised_planning_client:
       - wrist_1_joint
       - wrist_2_joint
       - wrist_3_joint
-    target_position: [0.20, -0.20, 0.45]
+    target_position: [0.2, -0.20, 0.45]
     target_orientation: [0.0, 1.0, 0.0, 0.0]
     linear: false
     request_timeout: 90.0

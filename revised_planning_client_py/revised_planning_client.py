@@ -12,12 +12,16 @@ from rclpy.qos import qos_profile_sensor_data
 from rclpy.qos import QoSProfile
 from rclpy.qos import ReliabilityPolicy
 from sensor_msgs.msg import JointState
+from tesseract_msgs.msg import Trajectory
 from tesseract_planning_instruction_msgs.action import GetMotionPlan
 from tesseract_planning_instruction_msgs.msg import CartesianWaypoint
 from tesseract_planning_instruction_msgs.msg import CompositeInstruction
 from tesseract_planning_instruction_msgs.msg import ManipulatorInfo
 from tesseract_planning_instruction_msgs.msg import MoveInstruction
 from tesseract_planning_instruction_msgs.msg import StateWaypoint
+from tesseract_planning_instruction_msgs.srv import (
+    TrajectoryConversionRosToTesseract,
+)
 from trajectory_msgs.msg import JointTrajectory
 
 
@@ -29,8 +33,22 @@ class RevisedPlanningClient(Node):
         self._action_name = self.declare_parameter(
             'action_name', 'tesseract_get_structured_motion_plan'
         ).value
-        self._trajectory_topic = self.declare_parameter(
-            'trajectory_topic', '/legacy_joint_trajectory_workbench'
+        self._trajectory_output = self.declare_parameter(
+            'trajectory_output', 'tesseract'
+        ).value
+        self._legacy_trajectory_topic = self.declare_parameter(
+            'legacy_trajectory_topic', '/legacy_joint_trajectory_workbench'
+        ).value
+        self._tesseract_trajectory_topic = self.declare_parameter(
+            'tesseract_trajectory_topic',
+            '/tesseract_joint_trajectory_workbench',
+        ).value
+        self._trajectory_conversion_service = self.declare_parameter(
+            'trajectory_conversion_service',
+            '/trajectory_conversion/ros_to_tesseract',
+        ).value
+        self._trajectory_conversion_timeout = self.declare_parameter(
+            'trajectory_conversion_timeout', 5.0
         ).value
         self._monitor_namespace = self.declare_parameter(
             'monitor_namespace', 'tesseract_ros2_planning_playground'
@@ -78,9 +96,25 @@ class RevisedPlanningClient(Node):
             reliability=ReliabilityPolicy.RELIABLE,
             durability=DurabilityPolicy.TRANSIENT_LOCAL,
         )
-        self._trajectory_publisher = self.create_publisher(
-            JointTrajectory, self._trajectory_topic, trajectory_qos
-        )
+        self._legacy_trajectory_publisher = None
+        self._tesseract_trajectory_publisher = None
+        self._trajectory_conversion_client = None
+        if self._trajectory_output == 'legacy':
+            self._legacy_trajectory_publisher = self.create_publisher(
+                JointTrajectory,
+                self._legacy_trajectory_topic,
+                trajectory_qos,
+            )
+        else:
+            self._tesseract_trajectory_publisher = self.create_publisher(
+                Trajectory,
+                self._tesseract_trajectory_topic,
+                trajectory_qos,
+            )
+            self._trajectory_conversion_client = self.create_client(
+                TrajectoryConversionRosToTesseract,
+                self._trajectory_conversion_service,
+            )
         self._action_client = ActionClient(
             self, GetMotionPlan, self._action_name
         )
@@ -96,6 +130,8 @@ class RevisedPlanningClient(Node):
         self._finished = False
         self._successful = False
         self._result_timer = None
+        self._trajectory_conversion_timer = None
+        self._trajectory_conversion_future = None
         self._deadline = self.get_clock().now() + Duration(
             seconds=self._request_timeout
         )
@@ -113,8 +149,23 @@ class RevisedPlanningClient(Node):
     def _validate_parameters(self) -> None:
         if not self._joint_names:
             raise RuntimeError('joint_names must not be empty')
-        if not self._trajectory_topic:
-            raise RuntimeError('trajectory_topic must not be empty')
+        if self._trajectory_output not in ('legacy', 'tesseract'):
+            raise RuntimeError(
+                "trajectory_output must be either 'legacy' or 'tesseract'"
+            )
+        if not self._legacy_trajectory_topic:
+            raise RuntimeError('legacy_trajectory_topic must not be empty')
+        if not self._tesseract_trajectory_topic:
+            raise RuntimeError('tesseract_trajectory_topic must not be empty')
+        if self._trajectory_output == 'tesseract':
+            if not self._trajectory_conversion_service:
+                raise RuntimeError(
+                    'trajectory_conversion_service must not be empty'
+                )
+            if self._trajectory_conversion_timeout <= 0.0:
+                raise RuntimeError(
+                    'trajectory_conversion_timeout must be greater than zero'
+                )
         if not self._monitor_namespace:
             raise RuntimeError('monitor_namespace must not be empty')
         if len(self._target_position) != 3:
@@ -283,21 +334,26 @@ class RevisedPlanningClient(Node):
                 )
                 return
 
-            self._process_trajectory(response.trajectory)
+            self._process_response(response)
         except Exception as error:  # noqa: BLE001
             self._finish(
                 False, f'Failed to process planning result: {error}'
             )
 
-    def _process_trajectory(self, trajectory: JointTrajectory) -> None:
+    def _process_response(self, response) -> None:
+        trajectory = response.trajectory
         if not trajectory.joint_names or not trajectory.points:
             raise RuntimeError('planning result contains an empty trajectory')
 
         final_state = trajectory.points[-1]
         if len(final_state.positions) != len(trajectory.joint_names):
-            raise RuntimeError('final trajectory point does not match joint_names')
+            raise RuntimeError(
+                'final trajectory point does not match joint_names'
+            )
 
-        duration = Duration.from_msg(final_state.time_from_start).nanoseconds / 1e9
+        duration = (
+            Duration.from_msg(final_state.time_from_start).nanoseconds / 1e9
+        )
         self.get_logger().info(
             f'Planning succeeded: {len(trajectory.points)} trajectory states, '
             f'duration {duration:.3f} seconds'
@@ -307,20 +363,118 @@ class RevisedPlanningClient(Node):
         ):
             self.get_logger().info(f'  {name}: {position:.6f}')
 
-        if self._trajectory_publisher.get_subscription_count() == 0:
+        if self._result_timer is not None:
+            self._result_timer.cancel()
+
+        if self._trajectory_output == 'legacy':
+            self._publish_legacy_trajectory(response)
+        else:
+            self._publish_tesseract_trajectory(response)
+
+    def _publish_legacy_trajectory(self, response) -> None:
+        trajectory = response.trajectory
+        if self._legacy_trajectory_publisher.get_subscription_count() == 0:
             raise RuntimeError(
-                f'No JointTrajectory subscriber on {self._trajectory_topic}'
+                f'No trajectory_msgs/JointTrajectory subscriber on '
+                f'{self._legacy_trajectory_topic}'
             )
 
         trajectory.header.stamp = self.get_clock().now().to_msg()
         trajectory.header.frame_id = self._working_frame
-        self._trajectory_publisher.publish(trajectory)
-        if not self._trajectory_publisher.wait_for_all_acked(
+        self._legacy_trajectory_publisher.publish(trajectory)
+        if not self._legacy_trajectory_publisher.wait_for_all_acked(
             Duration(seconds=0.5)
         ):
             raise RuntimeError('Timed out publishing the planned trajectory')
 
         self._finish(True, 'Published the planned JointTrajectory')
+
+    def _publish_tesseract_trajectory(self, response) -> None:
+        if not self._trajectory_conversion_client.service_is_ready():
+            raise RuntimeError(
+                f'Trajectory conversion service '
+                f"'{self._trajectory_conversion_service}' is not available"
+            )
+
+        trajectory = response.trajectory
+        trajectory.header.stamp = self.get_clock().now().to_msg()
+        trajectory.header.frame_id = self._working_frame
+
+        request = TrajectoryConversionRosToTesseract.Request()
+        request.trajectory = trajectory
+        request.initial_state = list(response.initial_state)
+        request.monitor_namespace = self._monitor_namespace
+        request.description = (
+            response.status_string
+            if response.status_string
+            else f'{self._task_name} planning result'
+        )
+
+        self._trajectory_conversion_deadline = (
+            self.get_clock().now()
+            + Duration(seconds=self._trajectory_conversion_timeout)
+        )
+        self._trajectory_conversion_timer = self.create_timer(
+            0.1, self._check_trajectory_conversion_timeout
+        )
+        self._trajectory_conversion_future = (
+            self._trajectory_conversion_client.call_async(request)
+        )
+        self._trajectory_conversion_future.add_done_callback(
+            self._trajectory_conversion_response_callback
+        )
+        self.get_logger().info(
+            f"Converting trajectory with "
+            f"'{self._trajectory_conversion_service}'"
+        )
+
+    def _check_trajectory_conversion_timeout(self) -> None:
+        if (
+            not self._finished
+            and self.get_clock().now()
+            > self._trajectory_conversion_deadline
+        ):
+            if self._trajectory_conversion_future is not None:
+                self._trajectory_conversion_future.cancel()
+            self._finish(False, 'Timed out converting the trajectory')
+
+    def _trajectory_conversion_response_callback(self, future) -> None:
+        if self._finished:
+            return
+
+        try:
+            if self._trajectory_conversion_timer is not None:
+                self._trajectory_conversion_timer.cancel()
+            response = future.result()
+            if not response.successful:
+                self._finish(
+                    False,
+                    f'Trajectory conversion failed: '
+                    f'{response.status_message}',
+                )
+                return
+
+            publisher = self._tesseract_trajectory_publisher
+            if publisher.get_subscription_count() == 0:
+                raise RuntimeError(
+                    f'No tesseract_msgs/Trajectory subscriber on '
+                    f'{self._tesseract_trajectory_topic}'
+                )
+
+            publisher.publish(response.trajectory)
+            if not publisher.wait_for_all_acked(
+                Duration(seconds=0.5)
+            ):
+                raise RuntimeError(
+                    'Timed out publishing the converted trajectory'
+                )
+            self._finish(
+                True, 'Published the native Tesseract Workbench trajectory'
+            )
+        except Exception as error:  # noqa: BLE001
+            self._finish(
+                False, f'Failed to publish converted trajectory: {error}'
+            )
 
     def _finish(self, successful: bool, message: str) -> None:
         if self._finished:
@@ -331,6 +485,8 @@ class RevisedPlanningClient(Node):
         self._send_timer.cancel()
         if self._result_timer is not None:
             self._result_timer.cancel()
+        if self._trajectory_conversion_timer is not None:
+            self._trajectory_conversion_timer.cancel()
 
         if successful:
             self.get_logger().info(message)

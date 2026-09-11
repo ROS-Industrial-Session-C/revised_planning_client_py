@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import math
 from typing import List, Optional
 
@@ -404,10 +405,12 @@ class RevisedPlanningClient(Node):
         request.trajectory = trajectory
         request.initial_state = list(response.initial_state)
         request.monitor_namespace = self._monitor_namespace
+        timestamp = datetime.fromtimestamp(
+            trajectory.header.stamp.sec, tz=timezone.utc
+        )
         request.description = (
-            response.status_string
-            if response.status_string
-            else f'{self._task_name} planning result'
+            f'Planning result — {timestamp:%Y-%m-%d %H:%M:%S}.'
+            f'{trajectory.header.stamp.nanosec // 1_000_000:03d} UTC'
         )
 
         self._trajectory_conversion_deadline = (
@@ -453,6 +456,9 @@ class RevisedPlanningClient(Node):
                     f'{response.status_message}',
                 )
                 return
+
+            for joint_trajectory in response.trajectory.joint_trajectories:
+                joint_trajectory.description = self._task_name
 
             publisher = self._tesseract_trajectory_publisher
             if publisher.get_subscription_count() == 0:

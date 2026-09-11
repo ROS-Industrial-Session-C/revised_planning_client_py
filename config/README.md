@@ -1,0 +1,124 @@
+# Revised planning client configuration
+
+The `revised_planning_client.yaml` file configures the structured Python
+planning client. The launch file loads this configuration for the node named
+`revised_planning_client`.
+
+## YAML structure
+
+ROS parameters must be nested below the exact node name and the
+`ros__parameters` key:
+
+```yaml
+revised_planning_client:
+  ros__parameters:
+    action_name: tesseract_get_structured_motion_plan
+    trajectory_output: tesseract
+    legacy_trajectory_topic: /legacy_joint_trajectory_workbench
+    tesseract_trajectory_topic: /tesseract_joint_trajectory_workbench
+    trajectory_conversion_service: /trajectory_conversion/ros_to_tesseract
+    trajectory_conversion_timeout: 5.0
+    monitor_namespace: tesseract_client_py
+    task_name: TrajOptPipeline
+    executor_name: TaskflowExecutor
+    manipulator: ur_arm
+    working_frame: base_link
+    tcp_frame: tool0
+    joint_names:
+      - shoulder_pan_joint
+      - shoulder_lift_joint
+      - elbow_joint
+      - wrist_1_joint
+      - wrist_2_joint
+      - wrist_3_joint
+    target_position: [0.2, -0.20, 0.45]
+    target_orientation: [0.0, 1.0, 0.0, 0.0]
+    linear: false
+    request_timeout: 90.0
+```
+
+## Parameter reference
+
+| Parameter | Description |
+| --- | --- |
+| `action_name` | Name of the structured `GetMotionPlan` action provided by the planning server. |
+| `trajectory_output` | Output format: `tesseract` for Tesseract Workbench or `legacy` for a standard `JointTrajectory`. |
+| `legacy_trajectory_topic` | Topic used when `trajectory_output` is `legacy`. |
+| `tesseract_trajectory_topic` | Topic used when `trajectory_output` is `tesseract`. |
+| `trajectory_conversion_service` | Service that converts a standard joint trajectory into a Tesseract trajectory message. |
+| `trajectory_conversion_timeout` | Maximum time, in seconds, to wait for trajectory conversion. |
+| `monitor_namespace` | Tesseract environment-monitor namespace associated with the published trajectory. |
+| `task_name` | Task Composer pipeline selected for planning. Prefer one of the `*Pipeline` entries above. |
+| `executor_name` | Task Composer executor. The provided configuration uses `TaskflowExecutor`. |
+| `manipulator` | Manipulator group defined in the robot SRDF. |
+| `working_frame` | Reference frame used for the Cartesian target. |
+| `tcp_frame` | Tool-center-point frame used for the Cartesian target. |
+| `joint_names` | Complete ordered list of joints used to build the start waypoint. |
+| `target_position` | Cartesian target position `[x, y, z]` in metres. |
+| `target_orientation` | Target quaternion `[x, y, z, w]`. The client normalizes it before sending the request. |
+| `linear` | `true` requests linear Cartesian motion; `false` requests freespace motion. |
+| `request_timeout` | Maximum time, in seconds, to wait for the server, joint state, or planning result. |
+
+The manipulator, frame, and joint names must exist in the loaded URDF and SRDF.
+The `monitor_namespace` must identify the environment monitor that should
+visualize the resulting trajectory.
+
+
+## Selecting a planning task
+
+Set `task_name` to one of the Task Composer entries provided by Tesseract:
+
+```yaml
+task_name: TrajOptPipeline
+```
+
+For this client, prefer an entry ending in `Pipeline`. A pipeline accepts the
+structured planning request and performs the required input processing and
+formatting before invoking its corresponding task. Entries ending in `Task`
+are lower-level building blocks that expect prepared task data.
+
+### General-purpose planners
+
+| Task | Pipeline | Description |
+| --- | --- | --- |
+| `OMPLTask` | `OMPLPipeline` | Sampling-based motion planning with OMPL. |
+| `TrajOptTask` | `TrajOptPipeline` | Trajectory optimization with TrajOpt. |
+| `TrajOptIfoptTask` | `TrajOptIfoptPipeline` | Trajectory optimization using the TrajOpt IFOPT implementation. |
+| `CartesianTask` | `CartesianPipeline` | Cartesian planning with Descartes followed by TrajOpt refinement. |
+| `FreespaceTask` | `FreespacePipeline` | Freespace planning with OMPL followed by TrajOpt refinement. |
+| `FreespaceIfoptTask` | `FreespaceIfoptPipeline` | Freespace planning with OMPL followed by TrajOpt IFOPT refinement. |
+
+### Descartes planners
+
+`F` uses the single-precision (`float`) Descartes implementation and `D` uses
+the double-precision (`double`) implementation. The `NPC` variants omit the
+post-planning discrete contact-check stage.
+
+| Task | Pipeline | Description |
+| --- | --- | --- |
+| `DescartesFTask` | `DescartesFPipeline` | Single-precision Descartes planning with post-planning contact checking. |
+| `DescartesDTask` | `DescartesDPipeline` | Double-precision Descartes planning with post-planning contact checking. |
+| `DescartesFNPCTask` | `DescartesFNPCPipeline` | Single-precision Descartes planning without the post-planning contact check. |
+| `DescartesDNPCTask` | `DescartesDNPCPipeline` | Double-precision Descartes planning without the post-planning contact check. |
+
+### Raster planners
+
+Raster planners use Cartesian planning for the raster segments. Their names
+describe how transitions and optional stages are handled:
+
+- `Ft` uses freespace planning for transitions.
+- `Ct` uses Cartesian planning for transitions.
+- `Only` plans the raster segments and transitions without the surrounding
+  freespace approach and departure.
+- `Global` adds a global Descartes planning stage before the raster planner.
+
+| Task | Pipeline |
+| --- | --- |
+| `RasterFtTask` | `RasterFtPipeline` |
+| `RasterCtTask` | `RasterCtPipeline` |
+| `RasterFtOnlyTask` | `RasterFtOnlyPipeline` |
+| `RasterCtOnlyTask` | `RasterCtOnlyPipeline` |
+| `RasterFtGlobalTask` | `RasterFtGlobalPipeline` |
+| `RasterCtGlobalTask` | `RasterCtGlobalPipeline` |
+| `RasterFtOnlyGlobalTask` | `RasterFtOnlyGlobalPipeline` |
+| `RasterCtOnlyGlobalTask` | `RasterCtOnlyGlobalPipeline` |

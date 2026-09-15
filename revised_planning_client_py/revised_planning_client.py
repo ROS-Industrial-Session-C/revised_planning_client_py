@@ -149,34 +149,34 @@ class RevisedPlanningClient(Node):
 
     def _validate_parameters(self) -> None:
         if not self._joint_names:
-            raise RuntimeError('joint_names must not be empty')
+            raise ValueError('joint_names must not be empty')
         if self._trajectory_output not in ('legacy', 'tesseract'):
-            raise RuntimeError(
+            raise ValueError(
                 "trajectory_output must be either 'legacy' or 'tesseract'"
             )
         if not self._legacy_trajectory_topic:
-            raise RuntimeError('legacy_trajectory_topic must not be empty')
+            raise ValueError('legacy_trajectory_topic must not be empty')
         if not self._tesseract_trajectory_topic:
-            raise RuntimeError('tesseract_trajectory_topic must not be empty')
+            raise ValueError('tesseract_trajectory_topic must not be empty')
         if self._trajectory_output == 'tesseract':
             if not self._trajectory_conversion_service:
-                raise RuntimeError(
+                raise ValueError(
                     'trajectory_conversion_service must not be empty'
                 )
             if self._trajectory_conversion_timeout <= 0.0:
-                raise RuntimeError(
+                raise ValueError(
                     'trajectory_conversion_timeout must be greater than zero'
                 )
         if not self._monitor_namespace:
-            raise RuntimeError('monitor_namespace must not be empty')
+            raise ValueError('monitor_namespace must not be empty')
         if len(self._target_position) != 3:
-            raise RuntimeError('target_position must contain x, y, and z')
+            raise ValueError('target_position must contain x, y, and z')
         if len(self._target_orientation) != 4:
-            raise RuntimeError(
+            raise ValueError(
                 'target_orientation must contain x, y, z, and w'
             )
         if self._request_timeout <= 0.0:
-            raise RuntimeError('request_timeout must be greater than zero')
+            raise ValueError('request_timeout must be greater than zero')
 
     def _joint_state_callback(self, message: JointState) -> None:
         self._latest_joint_state = message
@@ -216,7 +216,7 @@ class RevisedPlanningClient(Node):
                 sum(value * value for value in self._target_orientation)
             )
             if quaternion_norm < 1e-9:
-                raise RuntimeError(
+                raise ValueError(
                     'target_orientation is a zero-length quaternion'
                 )
 

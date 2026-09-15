@@ -6,6 +6,7 @@ from action_msgs.msg import GoalStatus
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.duration import Duration
+from rclpy.logging import LoggingSeverity
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy
 from rclpy.qos import HistoryPolicy
@@ -355,14 +356,19 @@ class RevisedPlanningClient(Node):
         duration = (
             Duration.from_msg(final_state.time_from_start).nanoseconds / 1e9
         )
-        self.get_logger().info(
-            f'Planning succeeded: {len(trajectory.points)} trajectory states, '
-            f'duration {duration:.3f} seconds'
-        )
-        for name, position in zip(
-            trajectory.joint_names, final_state.positions
-        ):
-            self.get_logger().info(f'  {name}: {position:.6f}')
+        logger = self.get_logger()
+        if logger.is_enabled_for(LoggingSeverity.INFO):
+            final_positions = ', '.join(
+                f'{name}={position:.6f}'
+                for name, position in zip(
+                    trajectory.joint_names, final_state.positions
+                )
+            )
+            logger.info(
+                f'Planning succeeded: {len(trajectory.points)} '
+                f'trajectory states, duration {duration:.3f} seconds; '
+                f'final positions: {final_positions}'
+            )
 
         if self._result_timer is not None:
             self._result_timer.cancel()

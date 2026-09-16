@@ -6,7 +6,7 @@ revised_planning_client:
     tesseract_trajectory_topic: /tesseract_joint_trajectory_workbench
     trajectory_conversion_service: /trajectory_conversion/ros_to_tesseract
     trajectory_conversion_timeout: 5.0
-    monitor_namespace: tesseract_client_py
+    monitor_namespace: revised_planning_server
     task_name: TrajOptPipeline # TrajOptPipeline # OMPLPipeline
     executor_name: TaskflowExecutor
     manipulator: ur_arm
@@ -20,7 +20,7 @@ revised_planning_client:
       - wrist_1_joint
       - wrist_2_joint
       - wrist_3_joint
-    target_position: [0.2, -0.20, 0.45]
+    target_position: [0.4, -0.20, 0.45]
     target_orientation: [0.0, 1.0, 0.0, 0.0]
     linear: false
     request_timeout: 90.0

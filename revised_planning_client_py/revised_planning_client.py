@@ -53,7 +53,7 @@ class RevisedPlanningClient(Node):
             'trajectory_conversion_timeout', 5.0
         ).value
         self._monitor_namespace = self.declare_parameter(
-            'monitor_namespace', 'tesseract_ros2_planning_playground'
+            'monitor_namespace', 'revised_planning_server'
         ).value
         self._task_name = self.declare_parameter(
             'task_name', 'TrajOptPipeline'

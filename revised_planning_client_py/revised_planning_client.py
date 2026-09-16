@@ -68,6 +68,9 @@ class RevisedPlanningClient(Node):
             'working_frame', 'base_link'
         ).value
         self._tcp_frame = self.declare_parameter('tcp_frame', 'tool0').value
+        self._manipulator_ik_solver = self.declare_parameter(
+            'manipulator_ik_solver', ''
+        ).value
         self._linear = self.declare_parameter('linear', False).value
         self._request_timeout = self.declare_parameter(
             'request_timeout', 90.0
@@ -225,6 +228,9 @@ class RevisedPlanningClient(Node):
             manipulator_info.manipulator = self._manipulator
             manipulator_info.working_frame = self._working_frame
             manipulator_info.tcp_frame = self._tcp_frame
+            manipulator_info.manipulator_ik_solver = (
+                self._manipulator_ik_solver
+            )
 
             program = CompositeInstruction()
             program.profile = 'DEFAULT'

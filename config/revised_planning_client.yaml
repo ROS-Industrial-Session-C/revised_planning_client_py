@@ -7,11 +7,12 @@ revised_planning_client:
     trajectory_conversion_service: /trajectory_conversion/ros_to_tesseract
     trajectory_conversion_timeout: 5.0
     monitor_namespace: tesseract_client_py
-    task_name: OMPLPipeline
+    task_name: TrajOptPipeline # TrajOptPipeline # OMPLPipeline
     executor_name: TaskflowExecutor
     manipulator: ur_arm
     working_frame: base_link
     tcp_frame: tool0
+    manipulator_ik_solver: URInvKin # URInvKin # KDLInvKinChainLMA
     joint_names:
       - shoulder_pan_joint
       - shoulder_lift_joint

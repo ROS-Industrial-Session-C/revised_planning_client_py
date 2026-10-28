@@ -10,6 +10,9 @@ def generate_launch_description():
     client_config = os.path.join(
         package_share, 'config', 'revised_planning_client.yaml'
     )
+    profiles_file = os.path.join(
+        package_share, 'config', 'planner_profiles.yaml'
+    )
 
     return LaunchDescription(
         [
@@ -18,7 +21,7 @@ def generate_launch_description():
                 executable='revised_planning_client',
                 name='revised_planning_client',
                 output='screen',
-                parameters=[client_config],
+                parameters=[client_config, {'profiles_file': profiles_file}],
             ),
         ]
     )

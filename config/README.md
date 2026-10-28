@@ -58,6 +58,7 @@ revised_planning_client:
 | `target_orientation` | Target quaternion `[x, y, z, w]`. The client normalizes it before sending the request. |
 | `linear` | `true` requests linear Cartesian motion; `false` requests freespace motion. |
 | `request_timeout` | Maximum time, in seconds, to wait for the server, joint state, or planning result. |
+| `profiles_file` | Path of a planner profiles YAML (see `planner_profiles.yaml`) sent with every request. Empty sends no profiles and the server uses its own defaults. The launch file sets it to the installed `config/planner_profiles.yaml`. |
 
 The manipulator, frame, and joint names must exist in the loaded URDF and SRDF.
 The `monitor_namespace` must identify the environment monitor that should

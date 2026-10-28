@@ -26,6 +26,8 @@ from tesseract_planning_instruction_msgs.srv import (
 )
 from trajectory_msgs.msg import JointTrajectory
 
+from revised_planning_client_py.profiles import load_profiles
+
 
 class RevisedPlanningClient(Node):
 
@@ -71,6 +73,9 @@ class RevisedPlanningClient(Node):
         self._manipulator_ik_solver = self.declare_parameter(
             'manipulator_ik_solver', ''
         ).value
+        self._profiles_file = self.declare_parameter(
+            'profiles_file', ''
+        ).value
         self._linear = self.declare_parameter('linear', False).value
         self._request_timeout = self.declare_parameter(
             'request_timeout', 90.0
@@ -94,6 +99,12 @@ class RevisedPlanningClient(Node):
         ).value
 
         self._validate_parameters()
+        # Empty profiles_file sends no profiles: the server uses its defaults.
+        self._profiles = (
+            load_profiles(self._profiles_file)
+            if self._profiles_file
+            else None
+        )
 
         trajectory_qos = QoSProfile(
             history=HistoryPolicy.KEEP_LAST,
@@ -279,6 +290,8 @@ class RevisedPlanningClient(Node):
             goal.request.task_name = self._task_name
             goal.request.executor_name = self._executor_name
             goal.request.program = program
+            if self._profiles is not None:
+                goal.request.profiles = self._profiles
             goal.request.dotgraph = False
             goal.request.debug = False
             goal.request.save_io = False

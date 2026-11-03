@@ -50,6 +50,8 @@ setup(
             'revised_planning_client_py.revised_planning_client:main',
             'modify_scene_client = '
             'revised_planning_client_py.modify_scene_client:main',
+            'trajectory_executor = '
+            'revised_planning_client_py.trajectory_executor:main',
         ],
     },
 )

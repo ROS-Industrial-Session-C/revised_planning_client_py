@@ -10,9 +10,12 @@
   <buildtool_depend>ament_python</buildtool_depend>
 
   <exec_depend>action_msgs</exec_depend>
+  <exec_depend>builtin_interfaces</exec_depend>
+  <exec_depend>control_msgs</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>std_srvs</exec_depend>
   <exec_depend>tesseract_msgs</exec_depend>
   <exec_depend>tesseract_planning_instruction_msgs</exec_depend>
   <exec_depend>trajectory_msgs</exec_depend>

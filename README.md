@@ -6,9 +6,10 @@ Python clients for the revised Tesseract planning server.
 | --- | --- |
 | `revised_planning_client` | Sends one planning goal (`GetMotionPlan`) and publishes the planned trajectory. |
 | `modify_scene_client` | Adds or removes one object (box, sphere or cylinder) in the server's live environment. |
+| `trajectory_executor` | Runs the latest planned trajectory on the controller when called. |
 
-The clients are independent. The planning client never changes the scene, and the modify scene
-client never plans. A scene change goes into the server's **live** environment: it stays for every
+The nodes are independent. The planning client never changes the scene, the modify scene client
+never plans, and the executor only runs what was planned. A scene change goes into the server's **live** environment: it stays for every
 later planning request until it is removed.
 
 Run everything from the repository root (`tesseract_docker`). Start the server and the trajectory
@@ -93,3 +94,31 @@ also be overridden without editing the yaml:
 ros2 run revised_planning_client_py modify_scene_client --ros-args \
   -p modify_scene:=remove -p collision_object_name:=obstacle
 ```
+
+## 4. Trajectory executor
+
+```bash
+ros2 run revised_planning_client_py trajectory_executor
+```
+
+It keeps the latest trajectory published on `trajectory_topic` and moves nothing until it is called, so
+the plan can be checked in RViz first:
+
+```bash
+ros2 service call /trajectory_executor/execute std_srvs/srv/Trigger
+ros2 service call /trajectory_executor/cancel std_srvs/srv/Trigger   # aborts a running motion
+```
+
+`execute` sends the trajectory to the controller's `FollowJointTrajectory` action. It is refused when no
+trajectory was received, one is already running, the controller is not available, the trajectory joints
+differ from `joint_names`, the waypoint times do not increase, or the arm is further than
+`start_tolerance` from the first waypoint.
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `trajectory_topic` | `/tesseract_joint_trajectory_workbench` | Topic the planned trajectory is read from. |
+| `controller_action` | `/ur_arm_controller/follow_joint_trajectory` | Action the trajectory is sent to. |
+| `joint_names` | the six UR joints | Joints the controller owns. |
+| `start_tolerance` | `0.05` | Largest allowed joint distance, in radians, between the arm and the first waypoint. |
+| `goal_time_tolerance` | `1.0` | Seconds the controller may take beyond the trajectory time. |
+| `clear_after_success` | `true` | Forget the trajectory after a successful run, so it cannot be run twice. |

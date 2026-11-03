@@ -1,0 +1,33 @@
+# Profiles of the constraint_ee_down example; the program and every move name EE_DOWN.
+profiles:
+  TrajOptMotionPlannerTask:
+    EE_DOWN:
+      trajopt_default_move:
+        # Pose of each waypoint as a hard constraint, within the tolerances stored on the waypoint.
+        cartesian_constraint_config:
+          enabled: true
+          use_tolerance_override: false
+      trajopt_default_composite:
+        smooth_velocities: true
+        smooth_accelerations: true
+        smooth_jerks: false
+      trajopt_osqp_solver: {}
+
+  DescartesMotionPlannerTask:
+    # DescartesFPipeline ignores the waypoint tolerances and tries the yaw angles below instead.
+    EE_DOWN:
+      descartes_default_move_float: &ee_down_move
+        target_pose_fixed: false
+        target_pose_sample_axis: [0.0, 0.0, 1.0] # the tool z axis
+        target_pose_sample_resolution: 0.3490658503988659 # 20 degrees
+        target_pose_sample_min: -3.141592653589793
+        target_pose_sample_max: 2.792526803190927 # pi minus the resolution
+      descartes_default_move_double: *ee_down_move
+      descartes_ladder_graph_solver_float: &ee_down_solver
+        num_threads: 1
+      descartes_ladder_graph_solver_double: *ee_down_solver
+
+  MinLengthTask:
+    EE_DOWN:
+      min_length:
+        min_length: 100

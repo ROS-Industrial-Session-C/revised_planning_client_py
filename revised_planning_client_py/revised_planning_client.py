@@ -211,6 +211,79 @@ class RevisedPlanningClient(Node):
 
         return [current_positions[name] for name in self._joint_names]
 
+    def _build_program(self, start_positions: List[float]) -> CompositeInstruction:
+        manipulator_info = ManipulatorInfo()
+        manipulator_info.manipulator = self._manipulator
+        manipulator_info.working_frame = self._working_frame
+        manipulator_info.tcp_frame = self._tcp_frame
+        manipulator_info.manipulator_ik_solver = self._manipulator_ik_solver
+
+        quaternion_norm = math.sqrt(
+            sum(value * value for value in self._target_orientation)
+        )
+        if quaternion_norm < 1e-9:
+            raise ValueError('target_orientation is a zero-length quaternion')
+
+        program = CompositeInstruction()
+        program.profile = 'DEFAULT'
+        program.manipulator_info = manipulator_info
+
+        program.instructions.append(
+            self._start_instruction(
+                manipulator_info, start_positions, program.profile
+            )
+        )
+
+        target_instruction = MoveInstruction()
+        target_instruction.move_type = (
+            MoveInstruction.LINEAR
+            if self._linear
+            else MoveInstruction.FREESPACE
+        )
+        target_instruction.manipulator_info = manipulator_info
+        target_instruction.profile = 'LINEAR' if self._linear else 'DEFAULT'
+        target_waypoint = CartesianWaypoint()
+        target_waypoint.transform.position.x = self._target_position[0]
+        target_waypoint.transform.position.y = self._target_position[1]
+        target_waypoint.transform.position.z = self._target_position[2]
+        target_waypoint.transform.orientation.x = (
+            self._target_orientation[0] / quaternion_norm
+        )
+        target_waypoint.transform.orientation.y = (
+            self._target_orientation[1] / quaternion_norm
+        )
+        target_waypoint.transform.orientation.z = (
+            self._target_orientation[2] / quaternion_norm
+        )
+        target_waypoint.transform.orientation.w = (
+            self._target_orientation[3] / quaternion_norm
+        )
+        target_instruction.waypoint.cartesian.append(target_waypoint)
+        program.instructions.append(target_instruction)
+        return program
+
+    def _start_instruction(
+        self,
+        manipulator_info: ManipulatorInfo,
+        start_positions: List[float],
+        profile: str,
+    ) -> MoveInstruction:
+        """The first move of every program: the joints read from /joint_states.
+
+        The planners plan from the previous waypoint, so the first move must be a
+        joint state. It should be where the arm is now: the trajectory starts at
+        this waypoint, not at the arm (see the guide, "The start waypoint").
+        """
+        start_waypoint = StateWaypoint()
+        start_waypoint.joint_names = self._joint_names
+        start_waypoint.position = start_positions
+        start_instruction = MoveInstruction()
+        start_instruction.move_type = MoveInstruction.FREESPACE
+        start_instruction.manipulator_info = manipulator_info
+        start_instruction.profile = profile
+        start_instruction.waypoint.state.append(start_waypoint)
+        return start_instruction
+
     def _try_send_goal(self) -> None:
         if self._goal_sent or self._finished:
             return
@@ -229,64 +302,7 @@ class RevisedPlanningClient(Node):
             self._goal_sent = True
             self._send_timer.cancel()
 
-            quaternion_norm = math.sqrt(
-                sum(value * value for value in self._target_orientation)
-            )
-            if quaternion_norm < 1e-9:
-                raise ValueError(
-                    'target_orientation is a zero-length quaternion'
-                )
-
-            manipulator_info = ManipulatorInfo()
-            manipulator_info.manipulator = self._manipulator
-            manipulator_info.working_frame = self._working_frame
-            manipulator_info.tcp_frame = self._tcp_frame
-            manipulator_info.manipulator_ik_solver = (
-                self._manipulator_ik_solver
-            )
-
-            program = CompositeInstruction()
-            program.profile = 'DEFAULT'
-            program.manipulator_info = manipulator_info
-
-            start_instruction = MoveInstruction()
-            start_instruction.move_type = MoveInstruction.FREESPACE
-            start_instruction.manipulator_info = manipulator_info
-            start_instruction.profile = 'DEFAULT'
-            start_waypoint = StateWaypoint()
-            start_waypoint.joint_names = self._joint_names
-            start_waypoint.position = start_positions
-            start_instruction.waypoint.state.append(start_waypoint)
-            program.instructions.append(start_instruction)
-
-            target_instruction = MoveInstruction()
-            target_instruction.move_type = (
-                MoveInstruction.LINEAR
-                if self._linear
-                else MoveInstruction.FREESPACE
-            )
-            target_instruction.manipulator_info = manipulator_info
-            target_instruction.profile = (
-                'LINEAR' if self._linear else 'DEFAULT'
-            )
-            target_waypoint = CartesianWaypoint()
-            target_waypoint.transform.position.x = self._target_position[0]
-            target_waypoint.transform.position.y = self._target_position[1]
-            target_waypoint.transform.position.z = self._target_position[2]
-            target_waypoint.transform.orientation.x = (
-                self._target_orientation[0] / quaternion_norm
-            )
-            target_waypoint.transform.orientation.y = (
-                self._target_orientation[1] / quaternion_norm
-            )
-            target_waypoint.transform.orientation.z = (
-                self._target_orientation[2] / quaternion_norm
-            )
-            target_waypoint.transform.orientation.w = (
-                self._target_orientation[3] / quaternion_norm
-            )
-            target_instruction.waypoint.cartesian.append(target_waypoint)
-            program.instructions.append(target_instruction)
+            program = self._build_program(start_positions)
 
             goal = GetMotionPlan.Goal()
             goal.request.task_name = self._task_name

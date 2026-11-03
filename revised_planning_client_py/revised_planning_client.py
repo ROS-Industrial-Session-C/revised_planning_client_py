@@ -1,8 +1,9 @@
-from datetime import datetime, timezone
+from datetime import datetime
 import importlib.util
 import math
 import os
 from typing import List, Optional
+from zoneinfo import ZoneInfo
 
 from action_msgs.msg import GoalStatus
 import rclpy
@@ -68,6 +69,9 @@ class RevisedPlanningClient(Node):
         self._explain = self.declare_parameter('explain', True).value
         self._task_name = self.declare_parameter(
             'task_name', 'TrajOptPipeline'
+        ).value
+        self._trajectory_name = self.declare_parameter(
+            'trajectory_name', ''
         ).value
         self._executor_name = self.declare_parameter(
             'executor_name', 'TaskflowExecutor'
@@ -535,11 +539,14 @@ class RevisedPlanningClient(Node):
         request.initial_state = list(response.initial_state)
         request.monitor_namespace = self._monitor_namespace
         timestamp = datetime.fromtimestamp(
-            trajectory.header.stamp.sec, tz=timezone.utc
+            trajectory.header.stamp.sec, tz=ZoneInfo('Europe/Berlin')
+        )
+        label = (
+            f'{self._trajectory_name} - {self._task_name}'
+            if self._trajectory_name else self._task_name
         )
         request.description = (
-            f'Planning result — {timestamp:%Y-%m-%d %H:%M:%S}.'
-            f'{trajectory.header.stamp.nanosec // 1_000_000:03d} UTC'
+            f'{label} ({timestamp:%Y-%m-%d %H:%M:%S} {timestamp:%Z})'
         )
 
         self._trajectory_conversion_deadline = (

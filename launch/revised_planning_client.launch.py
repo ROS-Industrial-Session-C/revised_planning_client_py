@@ -36,6 +36,13 @@ def _launch_setup(context):
     parameters.append(
         {'profiles_file': profiles_file, 'program_file': program_file}
     )
+    # trajectory_name:=<name> labels the trajectory in the rviz list; it
+    # defaults to the program name.
+    trajectory_name = (
+        LaunchConfiguration('trajectory_name').perform(context) or program
+    )
+    if trajectory_name:
+        parameters.append({'trajectory_name': trajectory_name})
     return [
         Node(
             package='revised_planning_client_py',
@@ -55,6 +62,12 @@ def generate_launch_description():
                 default_value='',
                 description='name of a program in programs/ (empty: plan '
                 'to target_position)',
+            ),
+            DeclareLaunchArgument(
+                'trajectory_name',
+                default_value='',
+                description='label shown before the pipeline name in the '
+                'rviz trajectory list (default: the program name)',
             ),
             OpaqueFunction(function=_launch_setup),
         ]

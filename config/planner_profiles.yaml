@@ -1,13 +1,6 @@
-# Planner profiles sent with each planning request (PlanningRequest.profiles).
-# The server merges them into a copy of its own defaults for that request.
-# Load with revised_planning_client_py.profiles.load_profiles(path).
-#
-# The structure is the ProfileDictionary message:
-#   profiles:
-#     <profile_namespace>:     # the planner task that reads it, e.g. OMPLMotionPlannerTask
-#       <profile_name>:        # what a MoveInstruction / CompositeInstruction names as `profile`
-#         <ProfilePoly field>: # the profile type, see the table below
-#           <message fields>   # see tesseract_planning_profile_msgs/msg/**.msg
+# Planner profiles sent with each planning request. See "What a request can set" in tesseract-guide.md.
+# The client names every move and the program DEFAULT (a linear target's move LINEAR), so the DEFAULT
+# entries take effect; other names are used only by programs that name them. Omitted fields keep the Tesseract default.
 #
 # Namespace (the task that reads it) -> ProfilePoly fields, and the name each one is looked up by:
 #   OMPLMotionPlannerTask                 ompl_real_vector_move                                     per move
@@ -24,44 +17,19 @@
 #   DiscreteContactCheckTask              contact_check                                             per program
 #   IterativeSplineParameterizationTask   iterative_spline_composite                                per program
 #                                         iterative_spline_move                                     per move
-#
-# This client names every move and the program DEFAULT (and a linear target's move LINEAR),
-# so the DEFAULT entries below are the ones that take effect. Other names are used only by
-# programs that name them.
-#
-# Omitted fields keep the Tesseract default: the server's unit tests require every message
-# left at its defaults to convert to Tesseract's own default object, and the DEFAULT entries
-# of this file to equal it. (For OMPL that is two rrt_connect planners, 5 s, 10 solutions,
-# optimize: true.)
-# Nested configs that are sequences of at most one element ([<=1] in the .msg files,
-# for example contact_check.collision_check_config) keep the Tesseract default when
-# omitted. A misspelt field is an error that lists the valid names. Enum fields take
-# names: evaluator_type: LVS_DISCRETE. An optional number (float64[<=1]) is written as
-# the plain number, for example max_time: 5.0; leave it out to keep Tesseract's default.
-#
-# A profile you send replaces the server's entry of the same namespace, profile type and
-# name as a whole: fields you leave out take the defaults above, not the server's current
-# values. Two profile types of one planner (move, composite, solver) with the same name are
-# separate entries; send both when both should change.
 profiles:
   OMPLMotionPlannerTask:
-    # DEFAULT is Tesseract's own default: 5 s per segment, up to 10 solutions, optimized,
-    # two RRTConnect planners in parallel. Leave a field out and it keeps that value.
     DEFAULT:
       ompl_real_vector_move:
         solver_config:
           planning_time: 5.0
-          max_solutions: 10
+          max_solutions: 20
           simplify: false
           optimize: true
-          # OMPLPlannerConfiguratorPoly[]: one entry per planner run in
-          # parallel; the key picks the planner (sbl, est, lbkpiece1,
-          # bkpiece1, kpiece1, bitrrt, rrt, rrt_connect, rrt_star, trrt,
-          # prm, prm_star, lazy_prm_star, spars). Omit `planners` for the
-          # default of two rrt_connect.
+          # one entry per planner run in parallel; omit `planners` for two rrt_connect
           planners:
             - rrt_connect: {}
-            - rrt_connect: {}
+            - rrt_connect: {range: 0.5}
     PARALLEL_TEST:
       ompl_real_vector_move:
         solver_config:
@@ -73,29 +41,61 @@ profiles:
             - rrt_connect: {range: 0.0}
             - prm_star: {}
             - lazy_prm_star: {}
-    RRTSTAR_FAST:
+    OPTIMIZE:
       ompl_real_vector_move:
         solver_config:
-          planning_time: 2.0
-          max_solutions: 10
+          planning_time: 5.0
+          max_solutions: 50
           simplify: false
           optimize: true
-          planners:
-            - rrt_star:
-                range: 0.0
-                goal_bias: 0.05
-                delay_collision_checking: true
+
+    # FreespacePipeline at table height: OMPL finds the path, TrajOpt (below, same name) pushes it off the table.
+    FREESPACE_TABLE:
+      ompl_real_vector_move:
+        solver_config:
+          planning_time: 5.0
+          simplify: false
+          optimize: true
 
   TrajOptMotionPlannerTask:
+    FREESPACE_TABLE:
+      trajopt_default_move: {}
+      trajopt_default_composite:
+        collision_cost_config:          # larger margin: steers early
+          enabled: true
+          contact_manager_config:
+            default_margin: 0.0
+            pair_margin_override_type: MODIFY
+            pair_margins:
+              - {first_link: table, second_link: egp64_base_link, margin: 0.04}
+              - {first_link: table, second_link: egp64_left_finger, margin: 0.04}
+              - {first_link: table, second_link: egp64_right_finger, margin: 0.04}
+          collision_check_config: &lvs_table
+            evaluator_type: LVS_DISCRETE
+            longest_valid_segment_length: 0.02
+          collision_coeff_data:
+            default_coefficient: 20.0
+        collision_constraint_config:    # smaller margin: the floor at the end
+          enabled: true
+          contact_manager_config:
+            default_margin: 0.0
+            pair_margin_override_type: MODIFY
+            pair_margins:
+              - {first_link: table, second_link: egp64_base_link, margin: 0.02}
+              - {first_link: table, second_link: egp64_left_finger, margin: 0.02}
+              - {first_link: table, second_link: egp64_right_finger, margin: 0.02}
+          collision_check_config: *lvs_table
+          collision_coeff_data:
+            default_coefficient: 20.0
+      trajopt_osqp_solver: {}
     # Use it by naming it as a move's profile, with task_name TrajOptPipeline.
     TRAJOPT_TUNED:
       trajopt_default_move:
-        cartesian_constraint_config:
+        cartesian_cost_config:
           enabled: true
           use_tolerance_override: true
           lower_tolerance: [0.001, 0.001, 0.001, -3.14, -0.01, -3.14] # dx, dy, dz, rx, ry, rz
           upper_tolerance: [0.001, 0.001, 0.001, 3.14, 0.01, 3.14]
-          # coeff: [5.0, 5.0, 5.0, 2.0, 2.0, 2.0]
       trajopt_default_composite:
         smooth_velocities: true
         smooth_accelerations: true
@@ -103,22 +103,50 @@ profiles:
         collision_cost_config:
           enabled: true
           contact_manager_config:
-            default_margin: 0.02
-          collision_check_config:
+            default_margin: 0.0
+            pair_margin_override_type: MODIFY
+            pair_margins:
+              - {first_link: obj_2, second_link: upper_arm_link, margin: 0.03}
+              - {first_link: obj_2, second_link: forearm_link, margin: 0.03}
+              - {first_link: obj_2, second_link: wrist_1_link, margin: 0.03}
+              - {first_link: obj_2, second_link: wrist_2_link, margin: 0.03}
+              - {first_link: obj_2, second_link: wrist_3_link, margin: 0.03}
+              - {first_link: obj_2, second_link: egp64_base_link, margin: 0.03}
+              - {first_link: obj_2, second_link: egp64_left_finger, margin: 0.03}
+              - {first_link: obj_2, second_link: egp64_right_finger, margin: 0.03}
+              - {first_link: egp64_base_link, second_link: upper_arm_link, margin: 0.01}
+          collision_check_config: &lvs_check
             evaluator_type: LVS_DISCRETE
-            longest_valid_segment_length: 0.05
+            longest_valid_segment_length: 0.02  # finer than the final contact check's 0.05
           collision_coeff_data:
             default_coefficient: 20.0
+        collision_constraint_config:
+          enabled: true
+          contact_manager_config:
+            default_margin: 0.0
+            pair_margin_override_type: MODIFY
+            pair_margins:
+              - {first_link: obj_2, second_link: upper_arm_link, margin: 0.01}
+              - {first_link: obj_2, second_link: forearm_link, margin: 0.01}
+              - {first_link: obj_2, second_link: wrist_1_link, margin: 0.01}
+              - {first_link: obj_2, second_link: wrist_2_link, margin: 0.01}
+              - {first_link: obj_2, second_link: wrist_3_link, margin: 0.01}
+              - {first_link: obj_2, second_link: egp64_base_link, margin: 0.01}
+              - {first_link: obj_2, second_link: egp64_left_finger, margin: 0.01}
+              - {first_link: obj_2, second_link: egp64_right_finger, margin: 0.01}
+              - {first_link: egp64_base_link, second_link: upper_arm_link, margin: 0.001}
+          collision_check_config: *lvs_check
+          collision_coeff_data:
+            default_coefficient: 100.0
+      trajopt_osqp_solver: {}  # the solver profile is looked up by the program's profile name
 
     DEFAULT:
-      # Optimizer and QP solver of TrajOptPipeline (TrajOptOSQPSolverProfile), read under the
-      # program's profile name. The values written here are the Tesseract defaults.
+      # Optimizer and QP solver of TrajOptPipeline; the values are the Tesseract defaults.
       trajopt_osqp_solver:
         opt_params:
           improve_ratio_threshold: 0.25
           min_trust_box_size: 1.0e-4
           min_approx_improve: 1.0e-4
-          # min_approx_improve_frac: 1.0e-3   # optional; unset disables this test
           max_iter: 50
           trust_shrink_ratio: 0.1
           trust_expand_ratio: 1.5
@@ -126,7 +154,6 @@ profiles:
           max_merit_coeff_increases: 5.0
           max_qp_solver_failures: 3
           merit_coeff_increase_ratio: 10.0
-          # max_time: 5.0                     # optional seconds; unset = no limit
           initial_merit_error_coeff: 10.0
           inflate_constraints_individually: true
           trust_box_size: 0.1
@@ -157,14 +184,9 @@ profiles:
         update_workspace: false
 
   TrajOptIfoptMotionPlannerTask:
-    # Used by the *Ifopt* pipelines. The move and composite profiles have the TrajOpt
-    # fields (the composite has no singularity term and smoothes velocity only by default).
+    # Used by the *Ifopt* pipelines.
     DEFAULT:
       trajopt_ifopt_default_move:
-        # Each config is optional; an omitted one keeps Tesseract's default (cost configs
-        # disabled, constraint configs enabled). Fields as in the TrajOpt move profile, e.g.:
-        # cartesian_cost_config: {enabled: true, coeff: [5.0, 5.0, 5.0, 5.0, 5.0, 5.0]}
-        # joint_constraint_config: {enabled: true, coeff: [5.0]}
       trajopt_ifopt_default_composite:
         smooth_velocities: true
         smooth_accelerations: false
@@ -177,21 +199,21 @@ profiles:
           max_iter: 8192
 
   DescartesMotionPlannerTask:
-    # CartesianPipeline and DescartesFPipeline read the float profiles, DescartesDPipeline the
-    # double ones: write both for a name that should apply to every Descartes pipeline.
+    # The float profiles are read by CartesianPipeline and DescartesFPipeline, the double ones by DescartesDPipeline.
     DEFAULT:
       descartes_default_move_float: &descartes_move
         target_pose_fixed: true
-        target_pose_sample_axis: [0.0, 0.0, 1.0]
-        target_pose_sample_resolution: 1.5707963267948966
-        target_pose_sample_min: -3.141592653589793
-        target_pose_sample_max: 1.5707963267948966
+        # Sampling fields: used only when target_pose_fixed is false.
+        # target_pose_sample_axis: [0.0, 0.0, 1.0]
+        # target_pose_sample_resolution: 1.5707963267948966
+        # target_pose_sample_min: -3.141592653589793
+        # target_pose_sample_max: 1.5707963267948966
         manipulator_ik_solver: ""
         allow_collision: false
         enable_collision: true
         vertex_contact_manager_config: {default_margin: 0.0}
         enable_edge_collision: false
-        edge_contact_manager_config: {default_margin: 0.0}
+        # edge_contact_manager_config: {default_margin: 0.0}   # used only when enable_edge_collision is true
         use_redundant_joint_solutions: false
         debug: false
       descartes_default_move_double: *descartes_move
@@ -200,10 +222,7 @@ profiles:
       descartes_ladder_graph_solver_double: *descartes_solver
 
   SimpleMotionPlannerTask:
-    # Seeds the Raster pipelines. One class per name: simple_fixed_size, simple_fixed_size_assign,
-    # simple_fixed_size_assign_no_ik take freespace_steps and linear_steps; simple_lvs,
-    # simple_lvs_assign, simple_lvs_assign_no_ik, simple_lvs_no_ik take the length limits.
-    # 0.08726646259971647 rad = 5 degrees. The server's DEFAULT is simple_lvs_no_ik.
+    # One class per name; the server's DEFAULT is simple_lvs_no_ik. 0.0873 rad = 5 degrees.
     DEFAULT:
       simple_lvs_no_ik:
         state_longest_valid_segment_length: 0.08726646259971647
@@ -212,15 +231,7 @@ profiles:
         min_steps: 1
         max_steps: 2147483647
 
-  MinLengthTask:
-    # Minimum waypoints in the seed trajectory (MinLengthTask, run by
-    # TrajOptPipeline before the optimizer). Must be positive; server default 10.
-    DEFAULT:
-      min_length:
-        min_length: 20
-
   DiscreteContactCheckTask:
-    # The collision check of the finished trajectory (every pipeline except the *NPC* ones).
     DEFAULT:
       contact_check:
         contact_manager_config: {default_margin: 0.0}
@@ -229,18 +240,11 @@ profiles:
           longest_valid_segment_length: 0.05
 
   IterativeSplineParameterizationTask:
-    # Time parameterization (every pipeline). To slow the arm down, lower the factors in BOTH
-    # profiles: a move profile replaces the composite factors for the moves that name it, and
-    # the server registers a move profile with factors 1.0 under DEFAULT.
+    # To slow the arm down, lower the factors in both profiles (a move profile overrides the composite).
     DEFAULT:
       iterative_spline_composite:
         add_points: true
         override_limits: false
-        # Per joint, used when override_limits is true:
-        # velocity_limits_lower: [-3.14, -3.14, -3.14, -3.14, -3.14, -3.14]
-        # velocity_limits_upper: [3.14, 3.14, 3.14, 3.14, 3.14, 3.14]
-        # acceleration_limits_lower: [-5.0, -5.0, -5.0, -5.0, -5.0, -5.0]
-        # acceleration_limits_upper: [5.0, 5.0, 5.0, 5.0, 5.0, 5.0]
         max_velocity_scaling_factor: 1.0
         max_acceleration_scaling_factor: 1.0
         minimum_time_delta: 2.220446049250313e-16

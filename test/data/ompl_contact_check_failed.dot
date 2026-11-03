@@ -1,0 +1,39 @@
+digraph TaskComposer {
+subgraph cluster_22d5915ace50493a8e4cee2445322ced {
+ color=black;
+ nojustify=true label = "OMPLPipeline\nUUID: 22d5915a-ce50-493a-8e4c-ee2445322ced\lInputs:\l	profiles: profiles\l	environment: environment\l	program: planning_input\lOutputs:\l	program: output_data\lAbort Terminal: -1\lConditional: False\lTime: 2.001s\l";
+node_3e9f051bc927486ca177c19a3959e684 [nojustify=true label="ProcessInputTask\nType: tesseract::task_composer::ProcessPlanningInputTask\lUUID: 3e9f051b-c927-486c-a177-c19a3959e684\lNamespace: ProcessInputTask\lInputs:\l	planning_input: planning_input\lOutputs:\l	program: input_data\lTime: 0.000s\lStatus Code: 1\lStatus Msg: Successful\l", color=black, fillcolor=green, style=filled];
+node_3e9f051bc927486ca177c19a3959e684 -> node_b67f92c2b4714114a3970bf0d93be360;
+
+node_8131625090f649679a707d5b7864eb9e [shape=box3d, nojustify=true label="Subgraph: MotionPlanningTask\nUUID: 81316250-90f6-4967-9a70-7d5b7864eb9e\lInputs:\l	profiles: profiles\l	environment: environment\l	program: input_data\lOutputs:\l	program: output_data\lAbort Terminal: 0\lConditional: False\lTime: 2.000s\lStatus Code: 0\lStatus Msg: Error (Abort Triggered)\l", margin="0.1", color=red];
+
+node_b67f92c2b4714114a3970bf0d93be360 [nojustify=true label="FormatInputTask\nType: tesseract::task_composer::FormatPlanningInputTask\lUUID: b67f92c2-b471-4114-a397-0bf0d93be360\lNamespace: FormatInputTask\lInputs:\l	environment: environment\l	program: input_data\lOutputs:\l	program: input_data\lTime: 0.000s\lStatus Code: 1\lStatus Msg: Successful\l", color=black, fillcolor=green, style=filled];
+node_b67f92c2b4714114a3970bf0d93be360 -> node_8131625090f649679a707d5b7864eb9e;
+}
+subgraph cluster_8131625090f649679a707d5b7864eb9e {
+ color=black;
+ nojustify=true label = "MotionPlanningTask\nUUID: 81316250-90f6-4967-9a70-7d5b7864eb9e\lInputs:\l	profiles: profiles\l	environment: environment\l	program: input_data\lOutputs:\l	program: output_data\lAbort Terminal: 0\lConditional: False\lTime: 2.000s\l";
+node_067a68d8134b4f2db7b644518287a833 [nojustify=true label="DoneTask\nType: tesseract::task_composer::DoneTask\lUUID: 067a68d8-134b-4f2d-b7b6-44518287a833\lNamespace: DoneTask\lInputs:\lOutputs:\l", color=black, fillcolor=white, style=filled];
+
+node_21c372cfcb6248a78a819c00dffa21d9 [shape=diamond, nojustify=true label="OMPLMotionPlannerTask\nType: tesseract::task_composer::MotionPlannerTask<tesseract::motion_planners::OMPLMotionPlanner>\lUUID: 21c372cf-cb62-48a7-8a81-9c00dffa21d9\lNamespace: OMPLMotionPlannerTask\lInputs:\l	profiles: profiles\l	environment: environment\l	program: output_data\lOutputs:\l	program: output_data\lTime: 1.993s\lStatus Code: 1\lStatus Msg: Found valid solution\l", color=black, fillcolor=green, style=filled];
+node_21c372cfcb6248a78a819c00dffa21d9 -> node_94117683d6a8433b8582e62e01fe31a3 [style=dashed, label="[0]"];
+node_21c372cfcb6248a78a819c00dffa21d9 -> node_f914f22bf248414a86ea7a290fe4bd4e [style=bold, label="[1]"];
+
+node_318e36383ad8400196293cb38d912615 [shape=diamond, nojustify=true label="IterativeSplineParameterizationTask\nType: tesseract::task_composer::IterativeSplineParameterizationTask\lUUID: 318e3638-3ad8-4001-9629-3cb38d912615\lNamespace: IterativeSplineParameterizationTask\lInputs:\l	profiles: profiles\l	environment: environment\l	program: output_data\lOutputs:\l	program: output_data\l", color=black, fillcolor=white, style=filled];
+node_318e36383ad8400196293cb38d912615 -> node_94117683d6a8433b8582e62e01fe31a3 [style=dashed, label="[0]"];
+node_318e36383ad8400196293cb38d912615 -> node_067a68d8134b4f2db7b644518287a833 [style=dashed, label="[1]"];
+
+node_94117683d6a8433b8582e62e01fe31a3 [nojustify=true label="ErrorTask\nType: tesseract::task_composer::ErrorTask\lUUID: 94117683-d6a8-433b-8582-e62e01fe31a3\lNamespace: ErrorTask\lInputs:\lOutputs:\lTime: 0.000s\lStatus Code: 0\lStatus Msg: Error (Abort Triggered)\l", color=black, fillcolor=red, style=filled];
+
+node_ecef5fd6eb2e44f4bd0bc07b30b47ff8 [shape=diamond, nojustify=true label="MinLengthTask\nType: tesseract::task_composer::MinLengthTask\lUUID: ecef5fd6-eb2e-44f4-bd0b-c07b30b47ff8\lNamespace: MinLengthTask\lInputs:\l	profiles: profiles\l	environment: environment\l	program: input_data\lOutputs:\l	program: output_data\lTime: 0.004s\lStatus Code: 1\lStatus Msg: Successful\l", color=black, fillcolor=green, style=filled];
+node_ecef5fd6eb2e44f4bd0bc07b30b47ff8 -> node_94117683d6a8433b8582e62e01fe31a3 [style=dashed, label="[0]"];
+node_ecef5fd6eb2e44f4bd0bc07b30b47ff8 -> node_21c372cfcb6248a78a819c00dffa21d9 [style=bold, label="[1]"];
+
+node_f914f22bf248414a86ea7a290fe4bd4e [shape=diamond, nojustify=true label="DiscreteContactCheckTask\nType: tesseract::task_composer::DiscreteContactCheckTask\lUUID: f914f22b-f248-414a-86ea-7a290fe4bd4e\lNamespace: DiscreteContactCheckTask\lInputs:\l	profiles: profiles\l	environment: environment\l	program: output_data\lOutputs:\lTime: 0.004s\lStatus Code: 0\lStatus Msg: Contact(s) found: 
+Format: Step: [link_a, link_b] @ distance
+Step 11.1: [egp64_right_finger, table] @ -0.0013
+\l", color=black, fillcolor=red, style=filled];
+node_f914f22bf248414a86ea7a290fe4bd4e -> node_94117683d6a8433b8582e62e01fe31a3 [style=bold, label="[0]"];
+node_f914f22bf248414a86ea7a290fe4bd4e -> node_318e36383ad8400196293cb38d912615 [style=dashed, label="[1]"];
+}
+}

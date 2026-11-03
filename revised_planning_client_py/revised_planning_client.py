@@ -26,6 +26,7 @@ from tesseract_planning_instruction_msgs.srv import (
 )
 from trajectory_msgs.msg import JointTrajectory
 
+from revised_planning_client_py import task_report
 from revised_planning_client_py.profiles import load_profiles
 
 
@@ -57,6 +58,7 @@ class RevisedPlanningClient(Node):
         self._monitor_namespace = self.declare_parameter(
             'monitor_namespace', 'revised_planning_server'
         ).value
+        self._explain = self.declare_parameter('explain', True).value
         self._task_name = self.declare_parameter(
             'task_name', 'TrajOptPipeline'
         ).value
@@ -292,7 +294,7 @@ class RevisedPlanningClient(Node):
             goal.request.program = program
             if self._profiles is not None:
                 goal.request.profiles = self._profiles
-            goal.request.dotgraph = False
+            goal.request.dotgraph = self._explain
             goal.request.debug = False
             goal.request.save_io = False
 
@@ -349,9 +351,20 @@ class RevisedPlanningClient(Node):
                 return
 
             response = wrapped_result.result.response
+            tasks = (
+                task_report.parse_task_graph(response.dotgraph)
+                if self._explain else []
+            )
+            times = task_report.format_times(tasks)
+            if times:
+                self.get_logger().info(f'Task times: {times}')
             if not response.successful:
+                reason = task_report.failure_reason(tasks)
                 self._finish(
-                    False, f'Planning failed: {response.status_string}'
+                    False,
+                    f'Planning failed: '
+                    + (f'{reason}; server status: ' if reason else '')
+                    + f'{response.status_string}',
                 )
                 return
 

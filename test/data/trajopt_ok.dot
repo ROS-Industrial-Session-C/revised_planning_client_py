@@ -1,0 +1,37 @@
+digraph TaskComposer {
+subgraph cluster_2e5a981d35d84f8aa221175bef3a1f17 {
+ color=black;
+ nojustify=true label = "TrajOptPipeline\nUUID: 2e5a981d-35d8-4f8a-a221-175bef3a1f17\lInputs:\l	profiles: profiles\l	environment: environment\l	planning_input: planning_input\lOutputs:\l	program: output_data\lAbort Terminal: -1\lConditional: False\lTime: 0.109s\l";
+node_7a0eef671f814ee79b38f1f423388254 [shape=box3d, nojustify=true label="Subgraph: MotionPlanningTask\nUUID: 7a0eef67-1f81-4ee7-9b38-f1f423388254\lInputs:\l	profiles: profiles\l	environment: environment\l	program: input_data\lOutputs:\l	program: output_data\lAbort Terminal: 0\lConditional: False\lTime: 0.109s\lStatus Code: 1\lStatus Msg: Successful\l", margin="0.1", color=green];
+
+node_a4f2931dc2914905a37f00364fe602cc [nojustify=true label="FormatInputTask\nType: tesseract::task_composer::FormatPlanningInputTask\lUUID: a4f2931d-c291-4905-a37f-00364fe602cc\lNamespace: FormatInputTask\lInputs:\l	environment: environment\l	program: input_data\lOutputs:\l	program: input_data\lTime: 0.000s\lStatus Code: 1\lStatus Msg: Successful\l", color=black, fillcolor=green, style=filled];
+node_a4f2931dc2914905a37f00364fe602cc -> node_7a0eef671f814ee79b38f1f423388254;
+
+node_f74bd5960f0345d2b1e219940e517788 [nojustify=true label="ProcessInputTask\nType: tesseract::task_composer::ProcessPlanningInputTask\lUUID: f74bd596-0f03-45d2-b1e2-19940e517788\lNamespace: ProcessInputTask\lInputs:\l	planning_input: planning_input\lOutputs:\l	program: input_data\lTime: 0.000s\lStatus Code: 1\lStatus Msg: Successful\l", color=black, fillcolor=green, style=filled];
+node_f74bd5960f0345d2b1e219940e517788 -> node_a4f2931dc2914905a37f00364fe602cc;
+}
+subgraph cluster_7a0eef671f814ee79b38f1f423388254 {
+ color=black;
+ nojustify=true label = "MotionPlanningTask\nUUID: 7a0eef67-1f81-4ee7-9b38-f1f423388254\lInputs:\l	profiles: profiles\l	environment: environment\l	program: input_data\lOutputs:\l	program: output_data\lAbort Terminal: 0\lConditional: False\lTime: 0.109s\l";
+node_068fc1e684af4ae388d2138a7e028f82 [shape=diamond, nojustify=true label="DiscreteContactCheckTask\nType: tesseract::task_composer::DiscreteContactCheckTask\lUUID: 068fc1e6-84af-4ae3-88d2-138a7e028f82\lNamespace: DiscreteContactCheckTask\lInputs:\l	profiles: profiles\l	environment: environment\l	program: output_data\lOutputs:\lTime: 0.006s\lStatus Code: 1\lStatus Msg: No contacts detected
+\l", color=black, fillcolor=green, style=filled];
+node_068fc1e684af4ae388d2138a7e028f82 -> node_860c4efc3b3f4d229ad5c5f7686f898a [style=dashed, label="[0]"];
+node_068fc1e684af4ae388d2138a7e028f82 -> node_21f75f44da9f4b3aaac5e5883cbc4bec [style=bold, label="[1]"];
+
+node_21f75f44da9f4b3aaac5e5883cbc4bec [shape=diamond, nojustify=true label="IterativeSplineParameterizationTask\nType: tesseract::task_composer::IterativeSplineParameterizationTask\lUUID: 21f75f44-da9f-4b3a-aac5-e5883cbc4bec\lNamespace: IterativeSplineParameterizationTask\lInputs:\l	profiles: profiles\l	environment: environment\l	program: output_data\lOutputs:\l	program: output_data\lTime: 0.001s\lStatus Code: 1\lStatus Msg: Successful\l", color=black, fillcolor=green, style=filled];
+node_21f75f44da9f4b3aaac5e5883cbc4bec -> node_860c4efc3b3f4d229ad5c5f7686f898a [style=dashed, label="[0]"];
+node_21f75f44da9f4b3aaac5e5883cbc4bec -> node_f5a3f13bc09f444887e193f1d9716cd8 [style=bold, label="[1]"];
+
+node_2209e3ef99c0482dbb000461ae5a3f91 [shape=diamond, nojustify=true label="TrajOptMotionPlannerTask\nType: tesseract::task_composer::MotionPlannerTask<tesseract::motion_planners::TrajOptMotionPlanner>\lUUID: 2209e3ef-99c0-482d-bb00-0461ae5a3f91\lNamespace: TrajOptMotionPlannerTask\lInputs:\l	profiles: profiles\l	environment: environment\l	program: output_data\lOutputs:\l	program: output_data\lTime: 0.098s\lStatus Code: 1\lStatus Msg: Found valid solution\l", color=black, fillcolor=green, style=filled];
+node_2209e3ef99c0482dbb000461ae5a3f91 -> node_860c4efc3b3f4d229ad5c5f7686f898a [style=dashed, label="[0]"];
+node_2209e3ef99c0482dbb000461ae5a3f91 -> node_068fc1e684af4ae388d2138a7e028f82 [style=bold, label="[1]"];
+
+node_860c4efc3b3f4d229ad5c5f7686f898a [nojustify=true label="ErrorTask\nType: tesseract::task_composer::ErrorTask\lUUID: 860c4efc-3b3f-4d22-9ad5-c5f7686f898a\lNamespace: ErrorTask\lInputs:\lOutputs:\l", color=black, fillcolor=white, style=filled];
+
+node_dd6b8d97d18b4792bf321ef7a1631259 [shape=diamond, nojustify=true label="MinLengthTask\nType: tesseract::task_composer::MinLengthTask\lUUID: dd6b8d97-d18b-4792-bf32-1ef7a1631259\lNamespace: MinLengthTask\lInputs:\l	profiles: profiles\l	environment: environment\l	program: input_data\lOutputs:\l	program: output_data\lTime: 0.004s\lStatus Code: 1\lStatus Msg: Successful\l", color=black, fillcolor=green, style=filled];
+node_dd6b8d97d18b4792bf321ef7a1631259 -> node_860c4efc3b3f4d229ad5c5f7686f898a [style=dashed, label="[0]"];
+node_dd6b8d97d18b4792bf321ef7a1631259 -> node_2209e3ef99c0482dbb000461ae5a3f91 [style=bold, label="[1]"];
+
+node_f5a3f13bc09f444887e193f1d9716cd8 [nojustify=true label="DoneTask\nType: tesseract::task_composer::DoneTask\lUUID: f5a3f13b-c09f-4448-87e1-93f1d9716cd8\lNamespace: DoneTask\lInputs:\lOutputs:\lTime: 0.000s\lStatus Code: 1\lStatus Msg: Successful\l", color=black, fillcolor=green, style=filled];
+}
+}

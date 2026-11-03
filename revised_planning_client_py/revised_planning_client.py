@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
+import importlib.util
 import math
+import os
 from typing import List, Optional
 
 from action_msgs.msg import GoalStatus
@@ -27,10 +29,15 @@ from tesseract_planning_instruction_msgs.srv import (
 from trajectory_msgs.msg import JointTrajectory
 
 from revised_planning_client_py import task_report
+from revised_planning_client_py.profiles import check_profile_names
 from revised_planning_client_py.profiles import load_profiles
 
 
 class RevisedPlanningClient(Node):
+
+    # ==================================================================
+    # Parameters, publishers and clients
+    # ==================================================================
 
     def __init__(self) -> None:
         super().__init__('revised_planning_client')
@@ -77,6 +84,11 @@ class RevisedPlanningClient(Node):
         ).value
         self._profiles_file = self.declare_parameter(
             'profiles_file', ''
+        ).value
+        # A Python file with build_program(); empty plans from the current
+        # joints to target_position (see programs/README.md).
+        self._program_file = self.declare_parameter(
+            'program_file', ''
         ).value
         self._linear = self.declare_parameter('linear', False).value
         self._request_timeout = self.declare_parameter(
@@ -160,6 +172,10 @@ class RevisedPlanningClient(Node):
             '/joint_states message'
         )
 
+    # ==================================================================
+    # Validation
+    # ==================================================================
+
     @property
     def successful(self) -> bool:
         return self._successful
@@ -194,6 +210,11 @@ class RevisedPlanningClient(Node):
             )
         if self._request_timeout <= 0.0:
             raise ValueError('request_timeout must be greater than zero')
+        if self._program_file and not os.path.isfile(self._program_file):
+            raise ValueError(f'program_file {self._program_file} not found')
+    # ==================================================================
+    # Start state (/joint_states)
+    # ==================================================================
 
     def _joint_state_callback(self, message: JointState) -> None:
         self._latest_joint_state = message
@@ -211,12 +232,21 @@ class RevisedPlanningClient(Node):
 
         return [current_positions[name] for name in self._joint_names]
 
+    # ==================================================================
+    # Build the program and send the planning goal
+    # ==================================================================
+
     def _build_program(self, start_positions: List[float]) -> CompositeInstruction:
         manipulator_info = ManipulatorInfo()
         manipulator_info.manipulator = self._manipulator
         manipulator_info.working_frame = self._working_frame
         manipulator_info.tcp_frame = self._tcp_frame
         manipulator_info.manipulator_ik_solver = self._manipulator_ik_solver
+
+        if self._program_file:
+            return self._build_program_from_file(
+                manipulator_info, start_positions
+            )
 
         quaternion_norm = math.sqrt(
             sum(value * value for value in self._target_orientation)
@@ -284,6 +314,43 @@ class RevisedPlanningClient(Node):
         start_instruction.waypoint.state.append(start_waypoint)
         return start_instruction
 
+    def _build_program_from_file(
+        self, manipulator_info: ManipulatorInfo, start_positions: List[float]
+    ) -> CompositeInstruction:
+        """Run build_program() of the program file; see programs/README.md."""
+        spec = importlib.util.spec_from_file_location(
+            'planning_program', self._program_file
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        if not hasattr(module, 'build_program'):
+            raise ValueError(
+                f'{self._program_file} has no build_program() function'
+            )
+        program = module.build_program(
+            self._joint_names, start_positions, manipulator_info
+        )
+        if not isinstance(program, CompositeInstruction):
+            raise ValueError(
+                'build_program() must return a CompositeInstruction'
+            )
+        first = program.instructions[0] if program.instructions else None
+        if first is None or not (
+            first.waypoint.state or first.waypoint.joint
+        ):
+            # The program starts with a target: put the current joints in front.
+            # A program that begins with its own joint-space waypoint keeps it.
+            program.instructions.insert(
+                0,
+                self._start_instruction(
+                    manipulator_info, start_positions, program.profile
+                ),
+            )
+        if self._profiles is not None:
+            # A profile name nobody defines would silently plan with defaults.
+            check_profile_names(program, self._profiles)
+        return program
+
     def _try_send_goal(self) -> None:
         if self._goal_sent or self._finished:
             return
@@ -332,6 +399,10 @@ class RevisedPlanningClient(Node):
             send_future.add_done_callback(self._goal_response_callback)
         except Exception as error:  # noqa: BLE001
             self._finish(False, str(error))
+
+    # ==================================================================
+    # Planning result
+    # ==================================================================
 
     def _goal_response_callback(self, future) -> None:
         try:
@@ -389,6 +460,10 @@ class RevisedPlanningClient(Node):
             self._finish(
                 False, f'Failed to process planning result: {error}'
             )
+
+    # ==================================================================
+    # Publishing the trajectory (Workbench / legacy)
+    # ==================================================================
 
     def _process_response(self, response) -> None:
         trajectory = response.trajectory
@@ -536,6 +611,10 @@ class RevisedPlanningClient(Node):
                 False, f'Failed to publish converted trajectory: {error}'
             )
 
+    # ==================================================================
+    # Finish
+    # ==================================================================
+
     def _finish(self, successful: bool, message: str) -> None:
         if self._finished:
             return
@@ -553,6 +632,11 @@ class RevisedPlanningClient(Node):
         else:
             self.get_logger().error(message)
         rclpy.shutdown()
+
+
+# ======================================================================
+# Entry point
+# ======================================================================
 
 
 def main(args=None) -> int:

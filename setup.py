@@ -22,6 +22,14 @@ setup(
             glob(os.path.join('config', '*.yaml')),
         ),
         (
+            os.path.join('share', package_name, 'profiles'),
+            glob(os.path.join('profiles', '*.yaml')),
+        ),
+        (
+            os.path.join('share', package_name, 'programs'),
+            glob(os.path.join('programs', '*.py')),
+        ),
+        (
             os.path.join('share', package_name, 'launch'),
             glob(os.path.join('launch', '*.launch.py')),
         ),

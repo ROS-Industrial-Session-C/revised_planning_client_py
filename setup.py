@@ -40,6 +40,8 @@ setup(
         'console_scripts': [
             'revised_planning_client = '
             'revised_planning_client_py.revised_planning_client:main',
+            'modify_scene_client = '
+            'revised_planning_client_py.modify_scene_client:main',
         ],
     },
 )

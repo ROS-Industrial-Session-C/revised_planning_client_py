@@ -12,6 +12,9 @@ ROS parameters must be nested below the exact node name and the
 ```yaml
 revised_planning_client:
   ros__parameters:
+    program: three_waypoints
+    profiles_file: config/planner_profiles.yaml
+    trajectory_name: three_waypoints
     action_name: tesseract_get_structured_motion_plan
     trajectory_output: tesseract
     legacy_trajectory_topic: /legacy_joint_trajectory_workbench
@@ -31,7 +34,7 @@ revised_planning_client:
       - wrist_1_joint
       - wrist_2_joint
       - wrist_3_joint
-    target_position: [0.2, -0.20, 0.45]
+    target_position: [0.4, -0.20, 0.45]
     target_orientation: [0.0, 1.0, 0.0, 0.0]
     linear: false
     request_timeout: 90.0
@@ -54,11 +57,13 @@ revised_planning_client:
 | `working_frame` | Reference frame used for the Cartesian target. |
 | `tcp_frame` | Tool-center-point frame used for the Cartesian target. |
 | `joint_names` | Complete ordered list of joints used to build the start waypoint. |
-| `target_position` | Cartesian target position `[x, y, z]` in metres. |
-| `target_orientation` | Target quaternion `[x, y, z, w]`. The client normalizes it before sending the request. |
-| `linear` | `true` requests linear Cartesian motion; `false` requests freespace motion. |
+| `target_position` | Target position `[x, y, z]` in metres. Used only when `program` is empty (`start_to_target`). |
+| `target_orientation` | Target quaternion `[x, y, z, w]`, normalized by the program. Used only when `program` is empty. |
+| `linear` | `true` plans the target as a linear move, `false` as freespace. Used only when `program` is empty. |
 | `request_timeout` | Maximum time, in seconds, to wait for the server, joint state, or planning result. |
-| `profiles_file` | Path of a planner profiles YAML (see `planner_profiles.yaml`) sent with every request. Empty sends no profiles and the server uses its own defaults. The launch file sets it to the installed `config/planner_profiles.yaml`. |
+| `program` | Name of a module in `revised_planning_client_py/programs/` that builds the motion program. Empty runs `start_to_target`: from the current joints to `target_position` / `target_orientation`. |
+| `trajectory_name` | Label shown before the pipeline name in the rviz trajectory list. Empty uses `program`. |
+| `profiles_file` | Planner profiles YAML sent with every request, relative to the installed package folder (`config/planner_profiles.yaml`, `profiles/<program>_profile.yaml`) or absolute. Empty sends no profiles and the server uses its own defaults. |
 
 The manipulator, frame, and joint names must exist in the loaded URDF and SRDF.
 The `monitor_namespace` must identify the environment monitor that should

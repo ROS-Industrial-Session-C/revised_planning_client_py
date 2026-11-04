@@ -32,19 +32,19 @@ docker compose run --rm --no-deps revised_planning_client_py bash -lc "source ~/
 ros2 launch revised_planning_client_py revised_planning_client.launch.py
 ```
 
-It waits for the server and a complete `/joint_states` message, then plans from the current joints
-to `target_position` / `target_orientation` with the pipeline in `task_name`. All parameters are in
+It waits for the server and a complete `/joint_states` message, then plans the program (section 2; empty `program` plans from the current joints to `target_position` / `target_orientation`)
+with the pipeline in `task_name`. All parameters are in
 `config/revised_planning_client.yaml` and are listed in [config/README.md](config/README.md). A run
 that works ends with `Planning succeeded: N trajectory states`. The yaml is read at launch, so editing
 it needs no rebuild.
 
 ## 2. Example programs
 
-A program file says what to plan: waypoints and the profile name that selects the planner settings.
-Pass its name with `program:=<name>`:
+A program (a module in `revised_planning_client_py/programs/`) says what to plan: waypoints and the profile name that selects the planner settings.
+Set `program` (and `profiles_file`, `trajectory_name`) in `config/revised_planning_client.yaml`, then launch:
 
 ```bash
-ros2 launch revised_planning_client_py revised_planning_client.launch.py program:=three_waypoints
+ros2 launch revised_planning_client_py revised_planning_client.launch.py
 ```
 
 | Program | What it plans |
@@ -56,9 +56,7 @@ ros2 launch revised_planning_client_py revised_planning_client.launch.py program
 
 The planner profiles of an example are in `profiles/<name>_profile.yaml` (`config/planner_profiles.yaml` if it
 has none). Set `task_name` (the pipeline) in `config/revised_planning_client.yaml` before launching, and for
-`collision` add its box first with `scene:=collision_scene` (see section 3). Which pipeline suits which
-program, how to write a program, what to look at in RViz and the known behaviours are in
-[programs/README.md](programs/README.md).
+`collision` add its box first with `scene:=collision_scene` (see section 3).
 Adding a new program file needs one rebuild:
 
 ```bash
@@ -80,19 +78,8 @@ Without `scene:` it reads `config/modify_scene_client.yaml`. A new scene is a co
 
 It reads the environment's name from `/<monitor_namespace>/get_tesseract_information`, sends the change
 to `/<monitor_namespace>/modify_tesseract` and exits: code 0 once the environment accepted it, 1 if it
-was rejected or a service did not answer. The parameters are those of the scene file.
-
-| Parameter | Meaning |
-| --- | --- |
-| `monitor_namespace` | Namespace of the server's environment monitor (`revised_planning_server`). |
-| `request_timeout` | Seconds to wait for each service. |
-| `modify_scene` | `add` or `remove`. |
-| `collision_object_name` | Name of the link. Programs and profiles refer to it by name (`obstacle`). |
-| `collision_object_shape` | `sphere`, `cylinder` or `box`. |
-| `collision_object_size` | Sphere `[radius]`, cylinder `[radius, length]`, box `[x, y, z]`, in metres. |
-| `collision_object_position` | `[x, y, z]` in `collision_object_parent`. |
-| `collision_object_parent` | Link the object is attached to, for example `world` or `base_link`. |
-| `collision_object_replace` | `true`: adding a name that already exists replaces it. `false`: that fails. |
+was rejected or a service did not answer. The parameters (object name, shape, size, position, parent, `modify_scene`) are in `config/modify_scene_client.yaml`
+and in each scene file.
 
 To remove the object, set `modify_scene: remove` (only the name is used) and run it once. Parameters can
 also be overridden without editing the yaml:
@@ -121,11 +108,5 @@ trajectory was received, one is already running, the controller is not available
 differ from `joint_names`, the waypoint times do not increase, or the arm is further than
 `start_tolerance` from the first waypoint.
 
-| Parameter | Default | Meaning |
-| --- | --- | --- |
-| `trajectory_topic` | `/tesseract_joint_trajectory_workbench` | Topic the planned trajectory is read from. |
-| `controller_action` | `/ur_arm_controller/follow_joint_trajectory` | Action the trajectory is sent to. |
-| `joint_names` | the six UR joints | Joints the controller owns. |
-| `start_tolerance` | `0.05` | Largest allowed joint distance, in radians, between the arm and the first waypoint. |
-| `goal_time_tolerance` | `1.0` | Seconds the controller may take beyond the trajectory time. |
-| `clear_after_success` | `true` | Forget the trajectory after a successful run, so it cannot be run twice. |
+Its parameters (`trajectory_topic`, `controller_action`, `joint_names`, `start_tolerance`, `goal_time_tolerance`,
+`clear_after_success`) have defaults in `trajectory_executor.py`.

@@ -13,13 +13,14 @@ from rclpy.logging import get_logger
 from tesseract_planning_instruction_msgs.msg import CartesianWaypoint
 from tesseract_planning_instruction_msgs.msg import CompositeInstruction
 from tesseract_planning_instruction_msgs.msg import MoveInstruction
+from tesseract_planning_instruction_msgs.msg import StateWaypoint
 
 log = get_logger('whiteboard_write')
 
 PROFILE = 'DEFAULT'
 TEXT = 'IPA'
 
-# Metres in base_link. Board axes: u = +x, v = +y; a letter spans v = 0 down to -2.
+# Metres in base_link. Board axes: u = +x, v = +y; a letter spans v = 0 to -2.
 BOARD_ORIGIN = (-0.2, 0.60)  # top-left corner of the first letter
 BOARD_Z = 0.24
 PEN_CLEARANCE = 0.0
@@ -47,7 +48,7 @@ def _arc(centre_u, centre_v, radius_u, radius_v, start_deg, end_deg):
 # Stem up, then the bowl clockwise back to the stem.
 _P = [(0.0, -2.0), (0.0, 0.0)] + _arc(0.0, -0.5, 1.0, 0.5, 90, -90)[1:]
 
-# Each letter is a list of strokes; each stroke is a list of (u, v) points.
+# Letter -> strokes, each a list of (u, v) points.
 LETTERS = {
     'I': [[(0.0, 0.0), (0.0, -2.0)]],
     'L': [[(0.0, 0.0), (0.0, -2.0), (2.0, -2.0)]],
@@ -81,7 +82,7 @@ def _move(move_type, x, y, z, manipulator_info):
 
 
 def _strokes(text):
-    """Return all strokes of the text as lists of (x, y) points in metres."""
+    """Strokes of the text as lists of (x, y) points in metres."""
     strokes = []
     for index, character in enumerate(text):
         if character not in LETTERS:
@@ -99,6 +100,18 @@ def build_program(joint_names, start_positions, manipulator_info):
     program = CompositeInstruction()
     program.profile = PROFILE
     program.manipulator_info = manipulator_info
+
+    # --- Start: the arm's current joints, read from /joint_states ---
+    start_waypoint = StateWaypoint()
+    start_waypoint.joint_names = joint_names
+    start_waypoint.position = start_positions
+
+    start_move = MoveInstruction()
+    start_move.move_type = MoveInstruction.FREESPACE
+    start_move.manipulator_info = manipulator_info
+    start_move.profile = PROFILE
+    start_move.waypoint.state.append(start_waypoint)
+    program.instructions.append(start_move)
 
     write_z = BOARD_Z + PEN_CLEARANCE
     hover_z = BOARD_Z + HOVER_HEIGHT

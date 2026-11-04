@@ -10,6 +10,7 @@ OMPL is random: run an OMPL profile a few times before comparing.
 from tesseract_planning_instruction_msgs.msg import CartesianWaypoint
 from tesseract_planning_instruction_msgs.msg import CompositeInstruction
 from tesseract_planning_instruction_msgs.msg import MoveInstruction
+from tesseract_planning_instruction_msgs.msg import StateWaypoint
 
 
 # From profiles/collision_profile.yaml:
@@ -26,6 +27,18 @@ def build_program(joint_names, start_positions, manipulator_info):
     program = CompositeInstruction()
     program.profile = PROFILE
     program.manipulator_info = manipulator_info
+
+    # --- Start: the arm's current joints, read from /joint_states ---
+    start_waypoint = StateWaypoint()
+    start_waypoint.joint_names = joint_names
+    start_waypoint.position = start_positions
+
+    start_move = MoveInstruction()
+    start_move.move_type = MoveInstruction.FREESPACE
+    start_move.manipulator_info = manipulator_info
+    start_move.profile = PROFILE
+    start_move.waypoint.state.append(start_waypoint)
+    program.instructions.append(start_move)
 
     # --- Move 1: turn the tool down, in place (position = start pose from tf2_echo) ---
     waypoint_1 = CartesianWaypoint()

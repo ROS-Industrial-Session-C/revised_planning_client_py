@@ -47,16 +47,18 @@ Pass its name with `program:=<name>`:
 ros2 launch revised_planning_client_py revised_planning_client.launch.py program:=three_waypoints
 ```
 
-| Program | What it plans | `task_name` | Needs the box |
-| --- | --- | --- | --- |
-| `three_waypoints` | The tool passes three poses in order, close to the table. The shortest program: read it first. | `TrajOptPipeline` | no |
-| `constraint_ee_down` | Six waypoints along a line with the tool pointing down; yaw is free. | `TrajOptPipeline` or `DescartesFPipeline` | no |
-| `collision` | Round a box, with a collision-config variant chosen by `PROFILE`. | `FreespacePipeline` (OMPL variants) or `TrajOptPipeline` (TrajOpt variants) | yes, `scene:=collision_scene` |
-| `whiteboard_write` | Writes text on a flat board. | any | no |
+| Program | What it plans |
+| --- | --- |
+| `three_waypoints` | The tool passes three poses in order, close to the table. The shortest program: read it first. |
+| `constraint_ee_down` | Six waypoints along a line with the tool pointing down; yaw is free. |
+| `collision` | Round a box, with a collision-config variant chosen by `PROFILE`. |
+| `whiteboard_write` | Writes text on a flat board. |
 
-The planner profiles of an example are in `profiles/<name>.yaml` (`config/planner_profiles.yaml` if it
-has none). Set `task_name` in `config/revised_planning_client.yaml` before launching. How to write a
-program, what to look at in RViz and the known behaviours are in [programs/README.md](programs/README.md).
+The planner profiles of an example are in `profiles/<name>_profile.yaml` (`config/planner_profiles.yaml` if it
+has none). Set `task_name` (the pipeline) in `config/revised_planning_client.yaml` before launching, and for
+`collision` add its box first with `scene:=collision_scene` (see section 3). Which pipeline suits which
+program, how to write a program, what to look at in RViz and the known behaviours are in
+[programs/README.md](programs/README.md).
 Adding a new program file needs one rebuild:
 
 ```bash

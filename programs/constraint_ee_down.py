@@ -7,7 +7,7 @@ Six waypoints along y at x = 0.35, z = 0.40, all with the tool z axis down. Each
 tolerances: none in position and tilt (roll, pitch), +-2.4 rad in yaw (rotation about the tool
 z axis, which does not change where the tool points). A narrower yaw band made TrajOpt fail
 with OPT_PENALTY_ITERATION_LIMIT. DescartesFPipeline ignores the tolerances and tries yaw
-angles instead (profiles/constraint_ee_down.yaml).
+angles instead (profiles/constraint_ee_down_profile.yaml).
 """
 
 from tesseract_planning_instruction_msgs.msg import CartesianWaypoint
@@ -15,7 +15,7 @@ from tesseract_planning_instruction_msgs.msg import CompositeInstruction
 from tesseract_planning_instruction_msgs.msg import MoveInstruction
 
 
-# Profile the program and its moves name, defined in profiles/constraint_ee_down.yaml.
+# Profile the program and its moves name, defined in profiles/constraint_ee_down_profile.yaml.
 PROFILE = 'EE_DOWN'
 
 

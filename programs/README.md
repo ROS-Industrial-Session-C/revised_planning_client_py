@@ -89,7 +89,7 @@ program.instructions.append(move)
 | File | Holds |
 | --- | --- |
 | `programs/<name>.py` | the program, and the name of the profile it uses (`PROFILE`) |
-| `profiles/<name>.yaml` | the planner settings that profile name selects (optional; `planner_profiles.yaml` if absent) |
+| `profiles/<name>_profile.yaml` | the planner settings that profile name selects (optional; `planner_profiles.yaml` if absent) |
 
 The pipeline (`task_name`) is a client parameter and stays in `config/revised_planning_client.yaml`.
 The scene object is added separately by the modify scene client; see [Running the examples](#running-the-examples).
@@ -99,7 +99,7 @@ The client checks that every profile name the program uses is defined in the pro
 ## Profiles
 
 * A profile is looked up by name. The program and each move name it (`PROFILE`); planner settings
-  under a different name are sent but never read. In `profiles/constraint_ee_down.yaml` the
+  under a different name are sent but never read. In `profiles/constraint_ee_down_profile.yaml` the
   `MinLengthTask` entry must be called `EE_DOWN`, like the others, or the server uses its default.
 * A margin set as `default_margin` applies to every pair of links, the arm's own included, and
   makes poses "in collision" or a hard constraint infeasible. The collision examples set margins
@@ -109,7 +109,7 @@ The client checks that every profile name the program uses is defined in the pro
 
 Every example is run the same way: set `task_name` for it in `config/revised_planning_client.yaml`,
 add the box with the modify scene client if the example needs one, launch the client with the example's
-name, and look at the result in RViz. The planner profiles of an example are in `profiles/<name>.yaml`;
+name, and look at the result in RViz. The planner profiles of an example are in `profiles/<name>_profile.yaml`;
 you do not edit them to switch examples. The package README explains the commands.
 
 ### 1. Set the pipeline and the scene
@@ -176,7 +176,7 @@ you then see `No tesseract_msgs/Trajectory subscriber`; that does not mean the p
 ### Writing a new example
 
 1. Copy the program that is closest, `programs/<new>.py`, and change its moves.
-2. Copy its profile file to `profiles/<new>.yaml`, and keep the profile name in `PROFILE` the same as
+2. Copy its profile file to `profiles/<new>_profile.yaml`, and keep the profile name in `PROFILE` the same as
    the name the profile entries are filed under. The client fails at start-up if a name is missing.
 3. Set `task_name` in `config/revised_planning_client.yaml`; if it needs an object, set it in
    `config/modify_scene_client.yaml`.

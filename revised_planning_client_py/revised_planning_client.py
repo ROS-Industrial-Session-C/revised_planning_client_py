@@ -1,9 +1,11 @@
 from datetime import datetime
 import importlib
+import os
 from typing import List, Optional
 from zoneinfo import ZoneInfo
 
 from action_msgs.msg import GoalStatus
+from ament_index_python.packages import get_package_share_directory
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.duration import Duration
@@ -28,6 +30,7 @@ from revised_planning_client_py import task_report
 from revised_planning_client_py.programs import start_to_target
 from revised_planning_client_py.profiles import check_profile_names
 from revised_planning_client_py.profiles import load_profiles
+from revised_planning_client_py.profiles import profile_names_used
 
 
 class RevisedPlanningClient(Node):
@@ -86,9 +89,9 @@ class RevisedPlanningClient(Node):
             'profiles_file', ''
         ).value
         # Name of a module in revised_planning_client_py/programs/ with
-        # build_program(); empty plans from the current joints to
-        # target_position.
+        # build_program(); empty plans start_to_target with the target below.
         self._program = self.declare_parameter('program', '').value
+        self._trajectory_name = self._trajectory_name or self._program
         self._linear = self.declare_parameter('linear', False).value
         self._request_timeout = self.declare_parameter(
             'request_timeout', 90.0
@@ -113,6 +116,11 @@ class RevisedPlanningClient(Node):
 
         self._validate_parameters()
         # Empty profiles_file sends no profiles: the server uses its defaults.
+        if self._profiles_file and not os.path.isabs(self._profiles_file):
+            self._profiles_file = os.path.join(
+                get_package_share_directory('revised_planning_client_py'),
+                self._profiles_file,
+            )
         self._profiles = (
             load_profiles(self._profiles_file)
             if self._profiles_file
@@ -201,14 +209,15 @@ class RevisedPlanningClient(Node):
                 )
         if not self._monitor_namespace:
             raise ValueError('monitor_namespace must not be empty')
+        if self._request_timeout <= 0.0:
+            raise ValueError('request_timeout must be greater than zero')
         if len(self._target_position) != 3:
             raise ValueError('target_position must contain x, y, and z')
         if len(self._target_orientation) != 4:
             raise ValueError(
                 'target_orientation must contain x, y, z, and w'
             )
-        if self._request_timeout <= 0.0:
-            raise ValueError('request_timeout must be greater than zero')
+
     # ==================================================================
     # Start state (/joint_states)
     # ==================================================================
@@ -305,10 +314,13 @@ class RevisedPlanningClient(Node):
                 0.5, self._check_result_timeout
             )
 
-            motion_type = 'linear' if self._linear else 'freespace'
+            profile_names = ', '.join(sorted(profile_names_used(program)))
             self.get_logger().info(
-                f'Sending structured {motion_type} request for '
-                f"'{self._manipulator}' to task '{self._task_name}'"
+                f"Sending structured request for program "
+                f"'{self._program or 'start_to_target'}' on "
+                f"'{self._manipulator}' to task '{self._task_name}' with "
+                f"profile '{profile_names or 'DEFAULT'}' from "
+                f"'{os.path.basename(self._profiles_file) or 'server defaults'}'"
             )
             send_future = self._action_client.send_goal_async(
                 goal, feedback_callback=self._feedback_callback

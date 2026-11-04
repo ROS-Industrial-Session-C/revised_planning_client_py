@@ -26,10 +26,6 @@ setup(
             glob(os.path.join('profiles', '*.yaml')),
         ),
         (
-            os.path.join('share', package_name, 'programs'),
-            glob(os.path.join('programs', '*.py')),
-        ),
-        (
             os.path.join('share', package_name, 'scenes'),
             glob(os.path.join('scenes', '*.yaml')),
         ),

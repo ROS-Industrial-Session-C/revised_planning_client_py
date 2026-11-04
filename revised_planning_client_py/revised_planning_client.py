@@ -1,5 +1,5 @@
 from datetime import datetime
-import importlib.util
+import importlib
 import math
 import os
 from typing import List, Optional
@@ -89,11 +89,10 @@ class RevisedPlanningClient(Node):
         self._profiles_file = self.declare_parameter(
             'profiles_file', ''
         ).value
-        # A Python file with build_program(); empty plans from the current
-        # joints to target_position (see programs/README.md).
-        self._program_file = self.declare_parameter(
-            'program_file', ''
-        ).value
+        # Name of a module in revised_planning_client_py/programs/ with
+        # build_program(); empty plans from the current joints to
+        # target_position.
+        self._program = self.declare_parameter('program', '').value
         self._linear = self.declare_parameter('linear', False).value
         self._request_timeout = self.declare_parameter(
             'request_timeout', 90.0
@@ -214,8 +213,6 @@ class RevisedPlanningClient(Node):
             )
         if self._request_timeout <= 0.0:
             raise ValueError('request_timeout must be greater than zero')
-        if self._program_file and not os.path.isfile(self._program_file):
-            raise ValueError(f'program_file {self._program_file} not found')
     # ==================================================================
     # Start state (/joint_states)
     # ==================================================================
@@ -247,7 +244,7 @@ class RevisedPlanningClient(Node):
         manipulator_info.tcp_frame = self._tcp_frame
         manipulator_info.manipulator_ik_solver = self._manipulator_ik_solver
 
-        if self._program_file:
+        if self._program:
             return self._build_program_from_file(
                 manipulator_info, start_positions
             )
@@ -321,16 +318,10 @@ class RevisedPlanningClient(Node):
     def _build_program_from_file(
         self, manipulator_info: ManipulatorInfo, start_positions: List[float]
     ) -> CompositeInstruction:
-        """Run build_program() of the program file; see programs/README.md."""
-        spec = importlib.util.spec_from_file_location(
-            'planning_program', self._program_file
+        """Run build_program() of the program module."""
+        module = importlib.import_module(
+            f'revised_planning_client_py.programs.{self._program}'
         )
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        if not hasattr(module, 'build_program'):
-            raise ValueError(
-                f'{self._program_file} has no build_program() function'
-            )
         program = module.build_program(
             self._joint_names, start_positions, manipulator_info
         )

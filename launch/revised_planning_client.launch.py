@@ -18,15 +18,11 @@ def _launch_setup(context):
     )
     parameters = [client_config]
 
-    # program:=<name> plans programs/<name>.py with the profiles in
+    # program:=<name> plans revised_planning_client_py/programs/<name>.py with the profiles in
     # profiles/<name>_profile.yaml (planner_profiles.yaml if the example has none).
     # Pipeline comes from revised_planning_client.yaml.
     program = LaunchConfiguration('program').perform(context)
-    program_file = ''
     if program:
-        program_file = os.path.join(package_share, 'programs', f'{program}.py')
-        if not os.path.exists(program_file):
-            raise RuntimeError(f'no program {program_file}')
         example_profiles = os.path.join(
             package_share, 'profiles', f'{program}_profile.yaml'
         )
@@ -34,7 +30,7 @@ def _launch_setup(context):
             profiles_file = example_profiles
 
     parameters.append(
-        {'profiles_file': profiles_file, 'program_file': program_file}
+        {'profiles_file': profiles_file, 'program': program}
     )
     # trajectory_name:=<name> labels the trajectory in the rviz list; it
     # defaults to the program name.

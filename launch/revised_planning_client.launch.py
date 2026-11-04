@@ -19,19 +19,21 @@ def _launch_setup(context):
     parameters = [client_config]
 
     # program:=<name> plans programs/<name>.py with the profiles in
-    # profiles/<name>.yaml (planner_profiles.yaml if the example has no
-    # profiles file). Pipeline comes from revised_planning_client.yaml.
+    # profiles/<name>_profile.yaml or profiles/<name>.yaml (planner_profiles.yaml
+    # if the example has neither). Pipeline comes from revised_planning_client.yaml.
     program = LaunchConfiguration('program').perform(context)
     program_file = ''
     if program:
         program_file = os.path.join(package_share, 'programs', f'{program}.py')
         if not os.path.exists(program_file):
             raise RuntimeError(f'no program {program_file}')
-        example_profiles = os.path.join(
-            package_share, 'profiles', f'{program}.yaml'
-        )
-        if os.path.exists(example_profiles):
-            profiles_file = example_profiles
+        for name in (f'{program}_profile', program):
+            example_profiles = os.path.join(
+                package_share, 'profiles', f'{name}.yaml'
+            )
+            if os.path.exists(example_profiles):
+                profiles_file = example_profiles
+                break
 
     parameters.append(
         {'profiles_file': profiles_file, 'program_file': program_file}

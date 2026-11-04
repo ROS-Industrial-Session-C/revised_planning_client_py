@@ -84,3 +84,31 @@ Runs are on the live stack, one run per row unless a count is given, with `TrajO
 | `DescartesFPipeline` | `EE_DOWN` (yaw sampled every 20 degrees, tolerances on the waypoints not read) | 3/3: 103 trajectory states, 6.912 s, identical in each run |
 
 Joint values along the path were not checked. Not tested: a run with the obstacle box.
+
+## collision
+
+Start pose (0.393, 0.233, 0.488), tool turned down in place, then FREESPACE to (0.4, -0.2, 0.45); the
+straight path crosses the box `obstacle` of `scenes/collision_scene.yaml` (added by hand; the live scene was
+not read back). One run each, on the live stack (`ROS_DOMAIN_ID=0`). Margins are pair margins between
+the box and the arm and gripper links.
+
+| Pipeline | Profile | Result | Failure |
+| --- | --- | --- | --- |
+| `CartesianPipeline` | `SMALL_MARGIN`: TrajOpt 1 cm, weight 1, default seed length | fails | `DiscreteContactCheckTask`: step 6.8, `egp64_left_finger`, -3.6 mm |
+| `CartesianPipeline` | `SMALL_MARGIN`: TrajOpt 1 cm, weight 20, `min_length: 20` | succeeds, 21 states | none |
+| `DescartesFPipeline` | `SMALL_MARGIN`: Descartes vertex margin 1 cm | fails | `DiscreteContactCheckTask`: step 13.0, `egp64_base_link`, -4.1 mm |
+| `DescartesFPipeline` | as above, vertex margin 5 cm | fails | identical: step 13.0, `egp64_base_link`, -4.1 mm |
+
+### Findings
+
+* The planning task has to be stricter than `DiscreteContactCheckTask`, and TrajOpt needs enough
+  states and a strong enough collision weight. With the default seed length and weight 1, TrajOpt left a
+  3.6 mm penetration between two of its states that the final check found. `min_length: 20` and weight 20
+  fixed it.
+* `DescartesFPipeline` did not avoid the box. The margin changed nothing (the same contact at the same
+  step), so the states between the two Cartesian poses were probably not checked by Descartes. Not
+  confirmed.
+* `CartesianPipeline` works because TrajOpt moves the tool off the line after Descartes.
+* The `debug: true` field of the Descartes move profile printed nothing in the server log.
+* Not tested: `TrajOptPipeline` and `FreespacePipeline` on this program, the other variants
+  (`SAFE_MARGIN`, `CONTINUOUS`, `COST*`), repeated runs.

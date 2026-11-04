@@ -47,11 +47,12 @@ Pass its name with `program:=<name>`:
 ros2 launch revised_planning_client_py revised_planning_client.launch.py program:=three_waypoints
 ```
 
-| Program | What it plans | `task_name` |
-| --- | --- | --- |
-| `three_waypoints` | The tool passes three poses in order, close to the table. The shortest program: read it first. | `TrajOptPipeline` |
-| `constraint_ee_down` | Six waypoints along a line with the tool pointing down; yaw is free. | `TrajOptPipeline` or `DescartesFPipeline` |
-| `whiteboard_write` | Writes text on a flat board. | any |
+| Program | What it plans | `task_name` | Needs the box |
+| --- | --- | --- | --- |
+| `three_waypoints` | The tool passes three poses in order, close to the table. The shortest program: read it first. | `TrajOptPipeline` | no |
+| `constraint_ee_down` | Six waypoints along a line with the tool pointing down; yaw is free. | `TrajOptPipeline` or `DescartesFPipeline` | no |
+| `collision` | Round a box, with a collision-config variant chosen by `PROFILE`. | `FreespacePipeline` (OMPL variants) or `TrajOptPipeline` (TrajOpt variants) | yes, `scene:=collision_scene` |
+| `whiteboard_write` | Writes text on a flat board. | any | no |
 
 The planner profiles of an example are in `profiles/<name>.yaml` (`config/planner_profiles.yaml` if it
 has none). Set `task_name` in `config/revised_planning_client.yaml` before launching. How to write a
@@ -64,23 +65,27 @@ colcon build --symlink-install --packages-select revised_planning_client_py
 
 ## 3. Modify scene client
 
-Run it **before** the planning client when a plan needs an object in the scene:
+Run it **before** the planning client when a plan needs an object in the scene (the `collision`
+program needs the box). A program's scene is the file `scenes/<name>.yaml`:
 
 ```bash
-ros2 launch revised_planning_client_py modify_scene_client.launch.py
+ros2 launch revised_planning_client_py modify_scene_client.launch.py scene:=collision_scene
+ros2 launch revised_planning_client_py modify_scene_client.launch.py scene:=collision_scene modify_scene:=remove
 ```
+
+Without `scene:` it reads `config/modify_scene_client.yaml`. A new scene is a copy of
+`scenes/collision_scene.yaml`; adding a file needs one rebuild.
 
 It reads the environment's name from `/<monitor_namespace>/get_tesseract_information`, sends the change
 to `/<monitor_namespace>/modify_tesseract` and exits: code 0 once the environment accepted it, 1 if it
-was rejected or a service did not answer. The parameters are in `config/modify_scene_client.yaml`; the
-defaults add a box.
+was rejected or a service did not answer. The parameters are those of the scene file.
 
 | Parameter | Meaning |
 | --- | --- |
 | `monitor_namespace` | Namespace of the server's environment monitor (`revised_planning_server`). |
 | `request_timeout` | Seconds to wait for each service. |
 | `modify_scene` | `add` or `remove`. |
-| `collision_object_name` | Name of the link. Profiles refer to it by name. |
+| `collision_object_name` | Name of the link. Programs and profiles refer to it by name (`obstacle`). |
 | `collision_object_shape` | `sphere`, `cylinder` or `box`. |
 | `collision_object_size` | Sphere `[radius]`, cylinder `[radius, length]`, box `[x, y, z]`, in metres. |
 | `collision_object_position` | `[x, y, z]` in `collision_object_parent`. |

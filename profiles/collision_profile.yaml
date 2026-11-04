@@ -1,0 +1,206 @@
+# Profiles of the collision program (see planner_profiles.yaml for the format).
+# Pick one with PROFILE in programs/collision.py. Only this file's entries are sent; anything it
+# does not mention keeps the server's defaults.
+#
+# FreespacePipeline / CartesianPipeline variants set the collision config of the tasks that look
+# at collisions: SMALL_MARGIN, SAFE_MARGIN, CONTINUOUS
+#   OMPLMotionPlannerTask      margin and check used while sampling paths (FreespacePipeline)
+#   DescartesMotionPlannerTask margin of the candidate poses (CartesianPipeline)
+#   TrajOptMotionPlannerTask   the collision cost of the optimizer
+#   DiscreteContactCheckTask   the check of the finished trajectory
+# TrajOptPipeline variants set how TrajOpt treats collisions: COST, CONSTRAINT, COST_AND_CONSTRAINT.
+# A pipeline ignores entries for tasks it does not run.
+#
+# The planning task must be stricter than DiscreteContactCheckTask (larger margin), or a path the
+# optimizer calls "just clear" fails the final check by a hair. Margins in each variant:
+#   SMALL_MARGIN 1 cm planned, 0 checked   SAFE_MARGIN, CONTINUOUS 5 cm planned, 3 cm checked
+#   COST 5 cm cost, 0 checked   CONSTRAINT 3 cm constraint, 0 checked
+#
+# The margins are pair margins between the object and each moving link of the arm and gripper, not
+# one default margin for all pairs: a default margin also applies to the arm's own links, puts most
+# of its poses "in collision" and, as a hard constraint, cannot be met (TrajOpt stops with
+# OPT_PENALTY_ITERATION_LIMIT). The object's name must be the one in scenes/collision_scene.yaml (obstacle).
+margins_1cm: &margins_1cm
+  - {first_link: obstacle, second_link: upper_arm_link, margin: 0.01}
+  - {first_link: obstacle, second_link: forearm_link, margin: 0.01}
+  - {first_link: obstacle, second_link: wrist_1_link, margin: 0.01}
+  - {first_link: obstacle, second_link: wrist_2_link, margin: 0.01}
+  - {first_link: obstacle, second_link: wrist_3_link, margin: 0.01}
+  - {first_link: obstacle, second_link: egp64_base_link, margin: 0.01}
+  - {first_link: obstacle, second_link: egp64_left_finger, margin: 0.01}
+  - {first_link: obstacle, second_link: egp64_right_finger, margin: 0.01}
+margins_5cm: &margins_5cm
+  - {first_link: obstacle, second_link: upper_arm_link, margin: 0.05}
+  - {first_link: obstacle, second_link: forearm_link, margin: 0.05}
+  - {first_link: obstacle, second_link: wrist_1_link, margin: 0.05}
+  - {first_link: obstacle, second_link: wrist_2_link, margin: 0.05}
+  - {first_link: obstacle, second_link: wrist_3_link, margin: 0.05}
+  - {first_link: obstacle, second_link: egp64_base_link, margin: 0.05}
+  - {first_link: obstacle, second_link: egp64_left_finger, margin: 0.05}
+  - {first_link: obstacle, second_link: egp64_right_finger, margin: 0.05}
+margins_3cm: &margins_3cm
+  - {first_link: obstacle, second_link: upper_arm_link, margin: 0.03}
+  - {first_link: obstacle, second_link: forearm_link, margin: 0.03}
+  - {first_link: obstacle, second_link: wrist_1_link, margin: 0.03}
+  - {first_link: obstacle, second_link: wrist_2_link, margin: 0.03}
+  - {first_link: obstacle, second_link: wrist_3_link, margin: 0.03}
+  - {first_link: obstacle, second_link: egp64_base_link, margin: 0.03}
+  - {first_link: obstacle, second_link: egp64_left_finger, margin: 0.03}
+  - {first_link: obstacle, second_link: egp64_right_finger, margin: 0.03}
+
+profiles:
+  OMPLMotionPlannerTask:
+    SMALL_MARGIN:
+      ompl_real_vector_move:
+        contact_manager_config: &small_manager
+          default_margin: 0.0
+          pair_margin_override_type: MODIFY
+          pair_margins: *margins_1cm
+        collision_check_config: &discrete_check
+          evaluator_type: LVS_DISCRETE
+          longest_valid_segment_length: 0.05
+    SAFE_MARGIN:
+      ompl_real_vector_move:
+        contact_manager_config: &safe_manager
+          default_margin: 0.0
+          pair_margin_override_type: MODIFY
+          pair_margins: *margins_5cm
+        collision_check_config: *discrete_check
+    CONTINUOUS:
+      ompl_real_vector_move:
+        contact_manager_config: *safe_manager
+        collision_check_config: &continuous_check
+          evaluator_type: LVS_CONTINUOUS
+          longest_valid_segment_length: 0.01
+
+  TrajOptMotionPlannerTask:
+    SMALL_MARGIN:
+      trajopt_default_move: {}
+      trajopt_default_composite:
+        collision_cost_config:
+          enabled: true
+          contact_manager_config: *small_manager
+          collision_check_config: *discrete_check
+          collision_coeff_data: {default_coefficient: 20.0}
+        collision_constraint_config: {enabled: false}
+      trajopt_osqp_solver: {}
+    SAFE_MARGIN:
+      trajopt_default_move: {}
+      trajopt_default_composite:
+        collision_cost_config:
+          enabled: true
+          contact_manager_config: *safe_manager
+          collision_check_config: *discrete_check
+          collision_coeff_data: {default_coefficient: 20.0}
+        collision_constraint_config: {enabled: false}
+      trajopt_osqp_solver: {}
+    CONTINUOUS:
+      trajopt_default_move: {}
+      trajopt_default_composite:
+        collision_cost_config:
+          enabled: true
+          contact_manager_config: *safe_manager
+          collision_check_config: *continuous_check
+          collision_coeff_data: {default_coefficient: 20.0}
+        collision_constraint_config: {enabled: false}
+      trajopt_osqp_solver: {}
+
+    COST:
+      trajopt_default_move: {}
+      trajopt_default_composite:
+        collision_cost_config: &cost
+          enabled: true
+          contact_manager_config:
+            default_margin: 0.0
+            pair_margin_override_type: MODIFY
+            pair_margins: *margins_5cm
+          collision_check_config: &lvs_check
+            evaluator_type: LVS_DISCRETE
+            longest_valid_segment_length: 0.02
+          collision_coeff_data: {default_coefficient: 20.0}
+        collision_constraint_config: {enabled: false}
+      trajopt_osqp_solver: {}
+    CONSTRAINT:
+      trajopt_default_move: {}
+      trajopt_default_composite:
+        collision_cost_config: {enabled: false}
+        collision_constraint_config: &constraint
+          enabled: true
+          contact_manager_config:
+            default_margin: 0.0
+            pair_margin_override_type: MODIFY
+            pair_margins: *margins_3cm
+          collision_check_config: *lvs_check
+          collision_coeff_data: {default_coefficient: 20.0}
+      trajopt_osqp_solver: {}
+    COST_AND_CONSTRAINT:
+      trajopt_default_move: {}
+      trajopt_default_composite:
+        collision_cost_config: *cost
+        collision_constraint_config: *constraint
+      trajopt_osqp_solver: {}
+
+  MinLengthTask:
+    # The seed has this many waypoints, so the optimizer sees the object along the whole path.
+    SMALL_MARGIN: &seed {min_length: {min_length: 20}}
+    SAFE_MARGIN: *seed
+    CONTINUOUS: *seed
+    COST: *seed
+    CONSTRAINT: *seed
+    COST_AND_CONSTRAINT: *seed
+
+  DescartesMotionPlannerTask:
+    # Candidate poses are checked with the planner margin; the rest of the path is TrajOpt's.
+    SMALL_MARGIN:
+      descartes_default_move_float: &descartes_small_margin
+        vertex_contact_manager_config: {default_margin: 0.0, pair_margin_override_type: MODIFY, pair_margins: *margins_1cm}
+      descartes_default_move_double: *descartes_small_margin
+    SAFE_MARGIN:
+      descartes_default_move_float: &descartes_safe_margin
+        vertex_contact_manager_config: {default_margin: 0.0, pair_margin_override_type: MODIFY, pair_margins: *margins_5cm}
+      descartes_default_move_double: *descartes_safe_margin
+    CONTINUOUS:
+      descartes_default_move_float: &descartes_continuous
+        vertex_contact_manager_config: {default_margin: 0.0, pair_margin_override_type: MODIFY, pair_margins: *margins_5cm}
+      descartes_default_move_double: *descartes_continuous
+    COST:
+      descartes_default_move_float: &descartes_cost
+        vertex_contact_manager_config: {default_margin: 0.0, pair_margin_override_type: MODIFY, pair_margins: *margins_5cm}
+      descartes_default_move_double: *descartes_cost
+    CONSTRAINT:
+      descartes_default_move_float: &descartes_constraint
+        vertex_contact_manager_config: {default_margin: 0.0, pair_margin_override_type: MODIFY, pair_margins: *margins_3cm}
+      descartes_default_move_double: *descartes_constraint
+    COST_AND_CONSTRAINT:
+      descartes_default_move_float: &descartes_cost_and_constraint
+        vertex_contact_manager_config: {default_margin: 0.0, pair_margin_override_type: MODIFY, pair_margins: *margins_5cm}
+      descartes_default_move_double: *descartes_cost_and_constraint
+
+  DiscreteContactCheckTask:
+    # The finished trajectory has to be clear by the margin the optimizer was asked to keep,
+    # less a little for the optimizer's tolerance.
+    SMALL_MARGIN:
+      contact_check:
+        contact_manager_config: {default_margin: 0.0}
+        collision_check_config: *discrete_check
+    SAFE_MARGIN:
+      contact_check:
+        contact_manager_config: &check_manager
+          default_margin: 0.0
+          pair_margin_override_type: MODIFY
+          pair_margins: *margins_3cm
+        collision_check_config: *discrete_check
+    CONTINUOUS:
+      # This check runs on a discrete contact manager, which cannot evaluate along the motion
+      # (LVS_CONTINUOUS here fails the task), so it stays discrete; a finer step stands in.
+      contact_check:
+        contact_manager_config: *check_manager
+        collision_check_config:
+          evaluator_type: LVS_DISCRETE
+          longest_valid_segment_length: 0.01
+    COST: &check
+      contact_check:
+        contact_manager_config: {default_margin: 0.0}
+        collision_check_config: *lvs_check
+    CONSTRAINT: *check
+    COST_AND_CONSTRAINT: *check

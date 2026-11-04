@@ -102,31 +102,33 @@ The client checks that every profile name the program uses is defined in the pro
   under a different name are sent but never read. In `profiles/constraint_ee_down.yaml` the
   `MinLengthTask` entry must be called `EE_DOWN`, like the others, or the server uses its default.
 * A margin set as `default_margin` applies to every pair of links, the arm's own included, and
-  makes poses "in collision" or a hard constraint infeasible. `FREESPACE_TABLE` sets margins between
-  the table and the gripper links instead (`pair_margins`).
+  makes poses "in collision" or a hard constraint infeasible. The collision examples set margins
+  between the box and each arm link instead (`pair_margins`).
 
 ## Running the examples
 
 Every example is run the same way: set `task_name` for it in `config/revised_planning_client.yaml`,
-add a scene object with the modify scene client if wanted, launch the client with the example's
+add the box with the modify scene client if the example needs one, launch the client with the example's
 name, and look at the result in RViz. The planner profiles of an example are in `profiles/<name>.yaml`;
 you do not edit them to switch examples. The package README explains the commands.
 
 ### 1. Set the pipeline and the scene
 
-| Example | `task_name` |
-| --- | --- |
-| `three_waypoints` | `TrajOptPipeline` with `FREESPACE_TABLE` (`OMPLPipeline` and `FreespacePipeline` often fail the contact check near the table, see [TEST_RESULTS.md](TEST_RESULTS.md)) |
-| `constraint_ee_down` | `TrajOptPipeline` (`DescartesFPipeline` to compare: it draws a straight line) |
-| `whiteboard_write` | any |
+| Example | `task_name` | Box |
+| --- | --- | --- |
+| `three_waypoints` | `TrajOptPipeline` with `FREESPACE_TABLE` (`OMPLPipeline` and `FreespacePipeline` often fail the contact check near the table, see [TEST_RESULTS.md](TEST_RESULTS.md)) | none |
+| `constraint_ee_down` | `TrajOptPipeline` (`DescartesFPipeline` to compare: it draws a straight line) | none |
+| `whiteboard_write` | any | none |
+| `collision` | `FreespacePipeline` for `SMALL_MARGIN`, `SAFE_MARGIN`, `CONTINUOUS` (also `CartesianPipeline`); `TrajOptPipeline` for `COST`, `CONSTRAINT`, `COST_AND_CONSTRAINT` | add it first (`scene:=collision_scene`) |
 
-A scene object lives in the server's environment, so it stays after a run and applies to every later
-run. Remove it before runs that should not have it. The object is set in
-`config/modify_scene_client.yaml`:
+The box lives in the server's environment, so it stays after a run and applies to every later run,
+including the examples that need none. Remove it before running those (`modify_scene:=remove`). The
+box of the collision example is `scenes/collision_scene.yaml`; its profiles in `profiles/collision_profile.yaml` refer
+to it by name (`obstacle`; do not rename it):
 
 ```yaml
     modify_scene: add
-    collision_object_replace: true       # adding it again replaces the object instead of failing
+    collision_object_replace: true       # adding it again replaces the box instead of failing
     collision_object_name: obstacle
     collision_object_shape: box          # sphere, cylinder or box
     collision_object_size: [0.14, 0.14, 0.34]
@@ -134,24 +136,24 @@ run. Remove it before runs that should not have it. The object is set in
     collision_object_parent: base_link
 ```
 
-To remove it, set `modify_scene: remove` and run the modify scene client once.
+To remove the box, run the modify scene client with `scene:=collision_scene modify_scene:=remove`.
 
 ### 2. Launch
 
-Start the server and the trajectory conversion service first. To plan with a scene object, run the
+Start the server and the trajectory conversion service first. For an example with a box, run the
 modify scene client, then the planning client:
 
 ```bash
 docker compose up -d revised_planning_server trajectory_conversion_service
-# only with a scene object:
+# only for the examples with a box:
 docker compose run --rm --no-deps revised_planning_client_py bash -lc \
-  "source ~/.bashrc && ros2 launch revised_planning_client_py modify_scene_client.launch.py"
+  "source ~/.bashrc && ros2 launch revised_planning_client_py modify_scene_client.launch.py scene:=collision_scene"
 docker compose run --rm --no-deps revised_planning_client_py bash -lc \
   "source ~/.bashrc && ros2 launch revised_planning_client_py revised_planning_client.launch.py program:=three_waypoints"
 ```
 
-`program:=<name>` is the name of a file in `programs/`: `three_waypoints`, `constraint_ee_down` or
-`whiteboard_write`. Without it the client plans from the current joints to
+`program:=<name>` is the name of a file in `programs/`: `three_waypoints`, `constraint_ee_down`,
+`collision` or `whiteboard_write`. Without it the client plans from the current joints to
 `target_position`, as before.
 
 Parameter files are read at launch, so editing the yaml or the program needs no rebuild. Adding a new
@@ -166,6 +168,7 @@ conversion service and run the client with the same `ROS_DOMAIN_ID` (for example
 | --- | --- |
 | `three_waypoints` | the tool passes (-0.2, 0.7, 0.25), (-0.2, 0.4, 0.25) and (0.0, 0.4, 0.25) in order |
 | `constraint_ee_down` | the tool points down along six waypoints at x = 0.35, z = 0.40. With TrajOpt the joints change quickly at waypoints 3 and 4; Descartes is straight |
+| `collision` | the path goes round the box (it turns the tool down at the start pose, then translates to the target; set the start position in move 1 to your start pose). Edit `PROFILE` in the program: `SMALL_MARGIN`, `SAFE_MARGIN`, `CONTINUOUS` (`FreespacePipeline`; planning margin is always larger than the final check's; OMPL is random, run a variant a few times) or `COST`, `CONSTRAINT`, `COST_AND_CONSTRAINT` (`TrajOptPipeline`, TrajOpt alone) |
 
 A run that works ends with `Planning succeeded: N trajectory states`. Without a Workbench subscribed
 you then see `No tesseract_msgs/Trajectory subscriber`; that does not mean the plan failed.
@@ -185,5 +188,5 @@ you then see `No tesseract_msgs/Trajectory subscriber`; that does not mean the p
   and 4 (cause not established). Descartes draws a straight line.
 * TrajOpt stops with `OPT_PENALTY_ITERATION_LIMIT` when the yaw band is narrower than about ±2.4 rad.
   Position and tilt tolerances are left at 0.
-* A scene object stays in the scene after the run. `modify_scene: remove` in
+* The box of the collision examples stays in the scene after the run. `modify_scene: remove` in
   `config/modify_scene_client.yaml` takes it out.

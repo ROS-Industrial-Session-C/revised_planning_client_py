@@ -4,7 +4,7 @@ modify_scene_client:
     request_timeout: 10.0
     modify_scene: add # add|remove; the change stays in the live environment until removed
 
-    # The box of the collision_config and trajopt_collision examples. Their profiles name it "obstacle".
+    # Default scene. A program's own scene lives in scenes/<name>.yaml (launch with scene:=<name>).
     collision_object_name: obstacle
     collision_object_shape: box # sphere, cylinder or box
     collision_object_size: [0.14, 0.14, 0.34] # sphere [radius]; cylinder [radius, length]; box [x, y, z]

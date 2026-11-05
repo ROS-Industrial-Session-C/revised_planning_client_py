@@ -63,6 +63,25 @@ Adding a new program file needs one rebuild:
 colcon build --symlink-install --packages-select revised_planning_client_py
 ```
 
+### Pick and place example
+
+`examples/pick_and_place.py` adds a box to the scene, plans a pick, attaches the box to the tool, plans a
+place and detaches it. Start the server, the conversion service and (for `execute_trajectories`) the executor, then:
+
+```bash
+ros2 launch revised_planning_client_py pick_and_place.launch.py
+```
+
+It runs in stages: before each one (remove the box, add it, plan the pick, execute the pick, attach, plan the place,
+execute the place, detach) it waits, and Enter continues or `c` + Enter cancels. Planned trajectories appear in the
+Workbench first, so check them before pressing Enter at an execute stage.
+
+Its settings are in `examples/config/pick_and_place.yaml` (a new file needs one rebuild, as above). The yaml has
+`execute_trajectories: false`, so it only plans and shows the trajectories in RViz. If you set it to `true`, the two
+execute stages run the trajectory on WHATEVER action server the executor is configured with (its `controller_action`
+parameter; by default the real robot's scaled joint trajectory controller). The example does not choose or check it, so
+check the executor's `controller_action` first.
+
 ## 3. Modify scene client
 
 Run it **before** the planning client when a plan needs an object in the scene (the `collision`

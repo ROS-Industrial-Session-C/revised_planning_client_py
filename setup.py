@@ -33,6 +33,20 @@ setup(
             os.path.join('share', package_name, 'launch'),
             glob(os.path.join('launch', '*.launch.py')),
         ),
+        (
+            os.path.join('share', package_name, 'examples', 'config'),
+            glob(os.path.join('examples', 'config', '*.yaml')),
+        ),
+        (
+            os.path.join('share', package_name, 'launch'),
+            glob(os.path.join('examples', 'launch', '*.launch.py')),
+        ),
+        (
+            os.path.join('lib', package_name),
+            [
+                'examples/pick_and_place.py',
+            ],
+        ),
     ],
     install_requires=['setuptools'],
     zip_safe=True,

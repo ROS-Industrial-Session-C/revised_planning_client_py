@@ -1,0 +1,106 @@
+# Profiles of the pick and place example; the programs name every move DEFAULT.
+# Copied from the TrajOpt profiles of tesseract_planning/examples/src/pick_and_place_example.cpp.
+profiles:
+  OMPLMotionPlannerTask:
+    DEFAULT:
+      ompl_real_vector_move:
+        solver_config:
+          planning_time: 5.0
+          max_solutions: 20
+          simplify: true
+          optimize: true
+          # one entry per planner run in parallel; omit `planners` for two rrt_connect
+          planners:
+            - rrt_connect: {}
+            - rrt_connect: {range: 0.5}
+  
+  TrajOptMotionPlannerTask:
+    # trajopt_move_profile: registered under "CARTESIAN" and "DEFAULT" in the C++ example
+    CARTESIAN:
+      trajopt_default_move: &trajopt_move_profile
+        joint_cost_config:
+          enabled: false
+        cartesian_cost_config:
+          enabled: false
+        joint_constraint_config:
+          enabled: true
+          coeff: [5.0]
+        cartesian_constraint_config:
+          enabled: true
+          coeff: [10.0, 10.0, 10.0, 10.0, 10.0, 10.0]
+
+    DEFAULT:
+      trajopt_default_move: *trajopt_move_profile
+      trajopt_default_composite:
+        # TrajOptCollisionConfig(0.0, 10): margin 0.0, coefficient 10
+        collision_constraint_config:
+          enabled: true
+          contact_manager_config:
+            default_margin: 0.0
+          collision_check_config:
+            evaluator_type: LVS_DISCRETE
+            longest_valid_segment_length: 0.05
+          collision_coeff_data:
+            default_coefficient: 10.0
+          collision_margin_buffer: 0.005
+        # TrajOptCollisionConfig(0.005, 50): margin 0.005, coefficient 50
+        collision_cost_config:
+          enabled: true
+          contact_manager_config:
+            default_margin: 0.005
+          collision_check_config:
+            evaluator_type: LVS_DISCRETE
+            longest_valid_segment_length: 0.05
+          collision_coeff_data:
+            default_coefficient: 50.0
+          collision_margin_buffer: 0.01
+        smooth_velocities: true
+        velocity_coeff: [1.0]
+        smooth_accelerations: true
+        acceleration_coeff: [1.0]
+        smooth_jerks: true
+        jerk_coeff: [1.0]
+      trajopt_osqp_solver:
+        opt_params:
+          max_iter: 100
+
+# --- Previous profile (tuned for this UR cell), kept for reference ---
+# The gripper-to-arm pairs keep the fingers off the upper arm and forearm. The box pairs (name 'box', as box_name in pick_and_place.yaml) keep the arm links off the box. The table pairs get a larger margin than the rest, as in FREESPACE_TABLE of config/planner_profiles.yaml.
+# profiles:
+#   TrajOptMotionPlannerTask:
+#     DEFAULT:
+#       trajopt_default_move: {}
+#       trajopt_default_composite:
+#         smooth_velocities: true
+#         smooth_accelerations: true
+#         smooth_jerks: true
+#         collision_cost_config:
+#           enabled: true
+#           contact_manager_config:
+#             default_margin: 0.005
+#             pair_margin_override_type: MODIFY
+#             pair_margins:
+#               - {first_link: table, second_link: egp64_base_link, margin: 0.04}
+#               - {first_link: table, second_link: egp64_left_finger, margin: 0.04}
+#               - {first_link: table, second_link: egp64_right_finger, margin: 0.04}
+#               - {first_link: egp64_base_link, second_link: upper_arm_link, margin: 0.03}
+#               - {first_link: egp64_left_finger, second_link: upper_arm_link, margin: 0.03}
+#               - {first_link: egp64_right_finger, second_link: upper_arm_link, margin: 0.03}
+#               - {first_link: egp64_base_link, second_link: forearm_link, margin: 0.03}
+#               - {first_link: egp64_left_finger, second_link: forearm_link, margin: 0.03}
+#               - {first_link: egp64_right_finger, second_link: forearm_link, margin: 0.03}
+#               - {first_link: box, second_link: upper_arm_link, margin: 0.03}
+#               - {first_link: box, second_link: forearm_link, margin: 0.03}
+#               - {first_link: box, second_link: wrist_1_link, margin: 0.03}
+#               - {first_link: box, second_link: wrist_2_link, margin: 0.03}
+#               - {first_link: box, second_link: wrist_3_link, margin: 0.03}
+#           collision_check_config: &lvs
+#             evaluator_type: LVS_DISCRETE
+#             longest_valid_segment_length: 0.02
+#           collision_coeff_data:
+#             default_coefficient: 20.0
+#         collision_constraint_config:
+#           enabled: false
+#       trajopt_osqp_solver:
+#         opt_params:
+#           max_iter: 100

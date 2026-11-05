@@ -1,0 +1,39 @@
+pick_and_place:
+  ros__parameters:
+    monitor_namespace: revised_planning_server
+    action_name: tesseract_get_structured_motion_plan
+    task_name: DescartesDPipeline
+    executor_name: TaskflowExecutor
+    profile: DEFAULT
+    profiles_file: examples/config/pick_and_place_profiles.yaml # relative to the package share directory
+    explain_with_dotgraph: true
+    request_timeout: 90.0
+    service_timeout: 10.0
+    publish_trajectories: true
+    execute_trajectories: false # true adds an execute stage per plan: the trajectory_executor sends it to ITS controller_action (the real robot by default)
+    trajectory_executor_service: /trajectory_executor/execute
+    execution_timeout: 60.0
+    execution_tolerance: 0.01 # rad, how close the arm must get to the last waypoint
+    trajectory_conversion_service: /trajectory_conversion/ros_to_tesseract
+    tesseract_trajectory_topic: /tesseract_joint_trajectory_workbench
+
+    manipulator: ur_arm
+    base_link_frame: base_link
+    tcp_frame: egp64_tcp
+    manipulator_ik_solver: URInvKin
+    joint_names:
+      - shoulder_pan_joint
+      - shoulder_lift_joint
+      - elbow_joint
+      - wrist_1_joint
+      - wrist_2_joint
+      - wrist_3_joint
+
+    box_name: box
+    box_size: 0.08 # cube edge, m
+    box_position: [-0.2, 0.7, 0.04] # box centre in base_link_frame, resting on the table
+    place_position: [0.1, 0.7, 0.045] # where the box centre ends up, in base_link_frame; 5 mm above the table, a box touching it fails the contact check
+    grasp_clearance: 0.12 # tool point height above the box top, m; the egp64 fingers extend ~7.5 cm below egp64_tcp and the arm folds into the table below ~0.1
+    approach_height: 0.15 # height of the approach and retreat above grasp / place, m
+    allowed_links: [egp64_base_link, egp64_left_finger, egp64_right_finger, wrist_3_link]
+    remove_box_on_exit: false

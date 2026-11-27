@@ -7,6 +7,8 @@ task_name: FreespacePipeline for the first three profiles, TrajOptPipeline for t
 OMPL is random: run an OMPL profile a few times before comparing.
 """
 
+import os
+
 from tesseract_planning_instruction_msgs.msg import CartesianWaypoint
 from tesseract_planning_instruction_msgs.msg import CompositeInstruction
 from tesseract_planning_instruction_msgs.msg import MoveInstruction
@@ -20,7 +22,8 @@ from tesseract_planning_instruction_msgs.msg import StateWaypoint
 #   COST                 TrajOpt: collision is a penalty (5 cm)
 #   CONSTRAINT           TrajOpt: collision is a hard constraint (3 cm)
 #   COST_AND_CONSTRAINT  TrajOpt: both
-PROFILE = 'SMALL_MARGIN'
+# Set PLAN_PROFILE in the environment to pick another one without editing this file.
+PROFILE = os.environ.get('PLAN_PROFILE', 'SMALL_MARGIN')
 
 
 def build_program(joint_names, start_positions, manipulator_info):
@@ -57,10 +60,10 @@ def build_program(joint_names, start_positions, manipulator_info):
     move_1.waypoint.cartesian.append(waypoint_1)
     program.instructions.append(move_1)
 
-    # --- Move 2: translate to the target, through the box ---
+    # --- Move 2: translate to the target (+y side of base_link), through the box ---
     waypoint_2 = CartesianWaypoint()
-    waypoint_2.transform.position.x = 0.4
-    waypoint_2.transform.position.y = -0.2
+    waypoint_2.transform.position.x = -0.2
+    waypoint_2.transform.position.y = 0.55
     waypoint_2.transform.position.z = 0.4
     waypoint_2.transform.orientation.x = 0.0
     waypoint_2.transform.orientation.y = 1.0

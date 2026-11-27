@@ -2,7 +2,7 @@ pick_and_place:
   ros__parameters:
     monitor_namespace: revised_planning_server
     action_name: tesseract_get_structured_motion_plan
-    task_name: DescartesDPipeline
+    task_name: CartesianPipeline
     executor_name: TaskflowExecutor
     profile: DEFAULT
     profiles_file: examples/config/pick_and_place_profiles.yaml # relative to the package share directory
@@ -29,7 +29,7 @@ pick_and_place:
       - wrist_2_joint
       - wrist_3_joint
 
-    box_name: box
+    box_name: pick-box
     box_size: 0.08 # cube edge, m
     box_position: [-0.2, 0.7, 0.04] # box centre in base_link_frame, resting on the table
     place_position: [0.1, 0.7, 0.045] # where the box centre ends up, in base_link_frame; 5 mm above the table, a box touching it fails the contact check

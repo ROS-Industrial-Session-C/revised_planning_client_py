@@ -275,7 +275,10 @@ class PickAndPlace(Node):
         request.trajectory = trajectory
         request.initial_state = list(response.initial_state)
         request.monitor_namespace = self._monitor_namespace
-        request.description = f'{label} ({datetime.now():%H:%M:%S})'
+        # Workbench list entry: name, pipeline, date and time
+        request.description = (
+            f'pick-and-place {label} - {self._task_name} '
+            f'({datetime.now():%Y-%m-%d %H:%M:%S})')
         converted = self._call_service(self._conversion_client, request)
         if not converted.successful:
             raise RuntimeError(

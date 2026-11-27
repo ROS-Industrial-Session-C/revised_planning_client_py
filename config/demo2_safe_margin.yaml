@@ -1,0 +1,31 @@
+# Demo run, see demo-run.md. The profile name comes from PLAN_PROFILE (programs/collision.py).
+revised_planning_client:
+  ros__parameters:
+    program: collision
+    profiles_file: profiles/collision_profile.yaml
+    trajectory_name: collision-avoid_safe-margin # Workbench label: this - pipeline (date time)
+    action_name: tesseract_get_structured_motion_plan
+    trajectory_output: tesseract
+    legacy_trajectory_topic: /legacy_joint_trajectory_workbench
+    tesseract_trajectory_topic: /tesseract_joint_trajectory_workbench
+    trajectory_conversion_service: /trajectory_conversion/ros_to_tesseract
+    trajectory_conversion_timeout: 5.0
+    monitor_namespace: revised_planning_server
+    explain: true # request the task graph so a failure names the failing task
+    task_name: CartesianPipeline
+    executor_name: TaskflowExecutor
+    manipulator: ur_arm
+    working_frame: base_link
+    tcp_frame: tool0
+    manipulator_ik_solver: URInvKin # URInvKin # KDLInvKinChainLMA
+    joint_names:
+      - shoulder_pan_joint
+      - shoulder_lift_joint
+      - elbow_joint
+      - wrist_1_joint
+      - wrist_2_joint
+      - wrist_3_joint
+    target_position: [0.4, -0.20, 0.45] # start_to_target only, m
+    target_orientation: [0.0, 1.0, 0.0, 0.0] # x, y, z, w
+    linear: false # start_to_target only
+    request_timeout: 90.0

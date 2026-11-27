@@ -5,11 +5,17 @@ Run by the client when its `program` parameter is empty. The target comes from
 """
 
 import math
+import os
 
 from tesseract_planning_instruction_msgs.msg import CartesianWaypoint
 from tesseract_planning_instruction_msgs.msg import CompositeInstruction
 from tesseract_planning_instruction_msgs.msg import MoveInstruction
 from tesseract_planning_instruction_msgs.msg import StateWaypoint
+
+
+# Profile name of the program and its moves. Set PLAN_PROFILE in the environment to pick another one
+# without editing this file.
+PROFILE = os.environ.get('PLAN_PROFILE', 'DEFAULT')
 
 
 def build_program(
@@ -24,9 +30,8 @@ def build_program(
     if norm < 1e-9:
         raise ValueError('target_orientation is a zero-length quaternion')
 
-    profile = 'LINEAR' if linear else 'DEFAULT'
     program = CompositeInstruction()
-    program.profile = 'DEFAULT'
+    program.profile = PROFILE
     program.manipulator_info = manipulator_info
 
     # --- Start: the arm's current joints, read from /joint_states ---
@@ -37,7 +42,7 @@ def build_program(
     start_move = MoveInstruction()
     start_move.move_type = MoveInstruction.FREESPACE
     start_move.manipulator_info = manipulator_info
-    start_move.profile = 'DEFAULT'
+    start_move.profile = PROFILE
     start_move.waypoint.state.append(start_waypoint)
     program.instructions.append(start_move)
 
@@ -56,7 +61,7 @@ def build_program(
         MoveInstruction.LINEAR if linear else MoveInstruction.FREESPACE
     )
     move_1.manipulator_info = manipulator_info
-    move_1.profile = profile
+    move_1.profile = PROFILE
     move_1.waypoint.cartesian.append(waypoint_1)
     program.instructions.append(move_1)
     return program

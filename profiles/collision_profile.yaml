@@ -19,34 +19,34 @@
 # The margins are pair margins between the object and each moving link of the arm and gripper, not
 # one default margin for all pairs: a default margin also applies to the arm's own links, puts most
 # of its poses "in collision" and, as a hard constraint, cannot be met (TrajOpt stops with
-# OPT_PENALTY_ITERATION_LIMIT). The object's name must be the one in scenes/collision_scene.yaml (obstacle).
+# OPT_PENALTY_ITERATION_LIMIT). The object's name must be the one in scenes/collision_scene.yaml (collision-obstacle).
 margins_1cm: &margins_1cm
-  - {first_link: obstacle, second_link: upper_arm_link, margin: 0.01}
-  - {first_link: obstacle, second_link: forearm_link, margin: 0.01}
-  - {first_link: obstacle, second_link: wrist_1_link, margin: 0.01}
-  - {first_link: obstacle, second_link: wrist_2_link, margin: 0.01}
-  - {first_link: obstacle, second_link: wrist_3_link, margin: 0.01}
-  - {first_link: obstacle, second_link: egp64_base_link, margin: 0.01}
-  - {first_link: obstacle, second_link: egp64_left_finger, margin: 0.01}
-  - {first_link: obstacle, second_link: egp64_right_finger, margin: 0.01}
+  - {first_link: collision-obstacle, second_link: upper_arm_link, margin: 0.01}
+  - {first_link: collision-obstacle, second_link: forearm_link, margin: 0.01}
+  - {first_link: collision-obstacle, second_link: wrist_1_link, margin: 0.01}
+  - {first_link: collision-obstacle, second_link: wrist_2_link, margin: 0.01}
+  - {first_link: collision-obstacle, second_link: wrist_3_link, margin: 0.01}
+  - {first_link: collision-obstacle, second_link: egp64_base_link, margin: 0.01}
+  - {first_link: collision-obstacle, second_link: egp64_left_finger, margin: 0.01}
+  - {first_link: collision-obstacle, second_link: egp64_right_finger, margin: 0.01}
 margins_5cm: &margins_5cm
-  - {first_link: obstacle, second_link: upper_arm_link, margin: 0.05}
-  - {first_link: obstacle, second_link: forearm_link, margin: 0.05}
-  - {first_link: obstacle, second_link: wrist_1_link, margin: 0.05}
-  - {first_link: obstacle, second_link: wrist_2_link, margin: 0.05}
-  - {first_link: obstacle, second_link: wrist_3_link, margin: 0.05}
-  - {first_link: obstacle, second_link: egp64_base_link, margin: 0.05}
-  - {first_link: obstacle, second_link: egp64_left_finger, margin: 0.05}
-  - {first_link: obstacle, second_link: egp64_right_finger, margin: 0.05}
+  - {first_link: collision-obstacle, second_link: upper_arm_link, margin: 0.05}
+  - {first_link: collision-obstacle, second_link: forearm_link, margin: 0.05}
+  - {first_link: collision-obstacle, second_link: wrist_1_link, margin: 0.05}
+  - {first_link: collision-obstacle, second_link: wrist_2_link, margin: 0.05}
+  - {first_link: collision-obstacle, second_link: wrist_3_link, margin: 0.05}
+  - {first_link: collision-obstacle, second_link: egp64_base_link, margin: 0.05}
+  - {first_link: collision-obstacle, second_link: egp64_left_finger, margin: 0.05}
+  - {first_link: collision-obstacle, second_link: egp64_right_finger, margin: 0.05}
 margins_3cm: &margins_3cm
-  - {first_link: obstacle, second_link: upper_arm_link, margin: 0.03}
-  - {first_link: obstacle, second_link: forearm_link, margin: 0.03}
-  - {first_link: obstacle, second_link: wrist_1_link, margin: 0.03}
-  - {first_link: obstacle, second_link: wrist_2_link, margin: 0.03}
-  - {first_link: obstacle, second_link: wrist_3_link, margin: 0.03}
-  - {first_link: obstacle, second_link: egp64_base_link, margin: 0.03}
-  - {first_link: obstacle, second_link: egp64_left_finger, margin: 0.03}
-  - {first_link: obstacle, second_link: egp64_right_finger, margin: 0.03}
+  - {first_link: collision-obstacle, second_link: upper_arm_link, margin: 0.03}
+  - {first_link: collision-obstacle, second_link: forearm_link, margin: 0.03}
+  - {first_link: collision-obstacle, second_link: wrist_1_link, margin: 0.03}
+  - {first_link: collision-obstacle, second_link: wrist_2_link, margin: 0.03}
+  - {first_link: collision-obstacle, second_link: wrist_3_link, margin: 0.03}
+  - {first_link: collision-obstacle, second_link: egp64_base_link, margin: 0.03}
+  - {first_link: collision-obstacle, second_link: egp64_left_finger, margin: 0.03}
+  - {first_link: collision-obstacle, second_link: egp64_right_finger, margin: 0.03}
 
 profiles:
   OMPLMotionPlannerTask:

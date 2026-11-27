@@ -1,0 +1,34 @@
+# OMPL demo: optimize switched on and off (simplify stays off). Used with start_to_target (the profile name comes from
+# PLAN_PROFILE), task_name OMPLPipeline and an empty scene (see demo-run.md).
+#   OMPL_RAW        optimize off   the first path RRT-Connect finds
+#   OMPL_OPTIMIZE   optimize on    two RRT* planners; RRT* keeps improving the path for the whole
+#                                  planning time. optimize does nothing with RRT-Connect, which is
+#                                  not an optimising planner, so this profile names its planners.
+# Everything else keeps the server defaults. OMPL is random: a run can fail the final contact check (rare for
+# this target); run it again.
+x-check: &check
+  contact_check:
+    contact_manager_config: {default_margin: 0.0}
+    collision_check_config: {evaluator_type: LVS_DISCRETE, longest_valid_segment_length: 0.01}
+
+profiles:
+  OMPLMotionPlannerTask:
+    OMPL_RAW:
+      ompl_real_vector_move:
+        solver_config: {planning_time: 5.0, max_solutions: 10, simplify: false, optimize: false}
+    OMPL_OPTIMIZE:
+      ompl_real_vector_move:
+        solver_config:
+          planning_time: 5.0
+          max_solutions: 100
+          simplify: false
+          optimize: true
+          planners:
+            - rrt_star: {}
+            - rrt_star: {}
+  MinLengthTask:
+    OMPL_RAW: &seed {min_length: {min_length: 20}}
+    OMPL_OPTIMIZE: *seed
+  DiscreteContactCheckTask:
+    OMPL_RAW: *check
+    OMPL_OPTIMIZE: *check

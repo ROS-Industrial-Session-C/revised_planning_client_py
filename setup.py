@@ -22,6 +22,10 @@ setup(
             glob(os.path.join('config', '*.yaml')),
         ),
         (
+            os.path.join('share', package_name, 'robots'),
+            glob(os.path.join('robots', '*.yaml')),
+        ),
+        (
             os.path.join('share', package_name, 'profiles'),
             glob(os.path.join('profiles', '*.yaml')),
         ),

@@ -1,3 +1,5 @@
+# The robot (manipulator, frames, IK solver, joints) is in robots/<robot>.yaml, chosen with the
+# launch argument robot:= (default ur5e). A value set here would override the robot file.
 revised_planning_client:
   ros__parameters:
     program: three_waypoints # module in programs/; empty = start_to_target
@@ -13,17 +15,6 @@ revised_planning_client:
     explain: true # request the task graph so a failure names the failing task
     task_name:  FreespacePipeline # CartesianPipeline # DescartesFPipeline # TrajOptPipeline # OMPLPipeline
     executor_name: TaskflowExecutor
-    manipulator: ur_arm
-    working_frame: base_link
-    tcp_frame: tool0
-    manipulator_ik_solver: URInvKin # URInvKin # KDLInvKinChainLMA
-    joint_names:
-      - shoulder_pan_joint
-      - shoulder_lift_joint
-      - elbow_joint
-      - wrist_1_joint
-      - wrist_2_joint
-      - wrist_3_joint
     target_position: [0.4, -0.20, 0.45] # start_to_target only, m
     target_orientation: [0.0, 1.0, 0.0, 0.0] # x, y, z, w
     linear: false # start_to_target only

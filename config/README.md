@@ -4,6 +4,11 @@ The `revised_planning_client.yaml` file configures the structured Python
 planning client. The launch file loads this configuration for the node named
 `revised_planning_client`.
 
+The robot values (`manipulator`, `working_frame`, `tcp_frame`, `manipulator_ik_solver`, `joint_names`, `environment_name`)
+are not set in the task configs any more: they are in `../robots/<robot>.yaml`, chosen with the launch argument
+`robot:=` (default `ur5e`), see the README. A value set in a task config still overrides the robot file; the older
+`demo*.yaml` and `dual_fr3_{left,right,both}.yaml` configs still carry their own robot values this way.
+
 ## YAML structure
 
 ROS parameters must be nested below the exact node name and the

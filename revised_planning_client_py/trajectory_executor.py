@@ -5,6 +5,7 @@ from control_msgs.action import FollowJointTrajectory
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy
 from rclpy.qos import HistoryPolicy
 from rclpy.qos import qos_profile_sensor_data
@@ -17,6 +18,7 @@ from trajectory_msgs.msg import JointTrajectory
 from trajectory_msgs.msg import JointTrajectoryPoint
 
 from revised_planning_client_py import trajectory_checks
+from revised_planning_client_py.robots import declare_required
 
 
 class TrajectoryExecutor(Node):
@@ -32,22 +34,17 @@ class TrajectoryExecutor(Node):
         trajectory_topic = self.declare_parameter(
             'trajectory_topic', '/tesseract_joint_trajectory_workbench'
         ).value
-        controller_action = self.declare_parameter(
-            'controller_action',
-            '/ur_arm_controller/follow_joint_trajectory',
-        ).value
+        # The robot: no defaults, they come from robots/<robot>.yaml (launch argument robot:=).
+        controller_action = declare_required(
+            self, 'controller_action', Parameter.Type.STRING, allow_empty=True
+        )
+        if not controller_action:
+            raise ValueError(
+                'this robot file has no controller_action: its trajectories cannot be run by '
+                'one controller (plan-only, e.g. dual_fr3_both). Use one arm, e.g. dual_fr3_left.'
+            )
         self._controller_joints = list(
-            self.declare_parameter(
-                'joint_names',
-                [
-                    'shoulder_pan_joint',
-                    'shoulder_lift_joint',
-                    'elbow_joint',
-                    'wrist_1_joint',
-                    'wrist_2_joint',
-                    'wrist_3_joint',
-                ],
-            ).value
+            declare_required(self, 'joint_names', Parameter.Type.STRING_ARRAY)
         )
         self._start_tolerance = float(
             self.declare_parameter('start_tolerance', 0.05).value

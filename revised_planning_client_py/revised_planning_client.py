@@ -11,6 +11,7 @@ from rclpy.action import ActionClient
 from rclpy.duration import Duration
 from rclpy.logging import LoggingSeverity
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy
 from rclpy.qos import HistoryPolicy
 from rclpy.qos import qos_profile_sensor_data
@@ -18,6 +19,7 @@ from rclpy.qos import QoSProfile
 from rclpy.qos import ReliabilityPolicy
 from sensor_msgs.msg import JointState
 from tesseract_msgs.msg import Trajectory
+from tesseract_msgs.srv import GetEnvironmentInformation
 from tesseract_planning_instruction_msgs.action import GetMotionPlan
 from tesseract_planning_instruction_msgs.msg import CompositeInstruction
 from tesseract_planning_instruction_msgs.msg import ManipulatorInfo
@@ -27,6 +29,7 @@ from tesseract_planning_instruction_msgs.srv import (
 from trajectory_msgs.msg import JointTrajectory
 
 from revised_planning_client_py import task_report
+from revised_planning_client_py.robots import declare_required
 from revised_planning_client_py.programs import start_to_target
 from revised_planning_client_py.profiles import check_profile_names
 from revised_planning_client_py.profiles import load_profiles
@@ -75,13 +78,20 @@ class RevisedPlanningClient(Node):
         self._executor_name = self.declare_parameter(
             'executor_name', 'TaskflowExecutor'
         ).value
-        self._manipulator = self.declare_parameter(
-            'manipulator', 'ur_arm'
+        # The robot: no defaults, they come from robots/<robot>.yaml (launch argument robot:=).
+        self._manipulator = declare_required(
+            self, 'manipulator', Parameter.Type.STRING
+        )
+        self._working_frame = declare_required(
+            self, 'working_frame', Parameter.Type.STRING
+        )
+        self._tcp_frame = declare_required(
+            self, 'tcp_frame', Parameter.Type.STRING
+        )
+        # The environment id the planning server must report; empty skips the check.
+        self._environment_name = self.declare_parameter(
+            'environment_name', ''
         ).value
-        self._working_frame = self.declare_parameter(
-            'working_frame', 'base_link'
-        ).value
-        self._tcp_frame = self.declare_parameter('tcp_frame', 'tool0').value
         self._manipulator_ik_solver = self.declare_parameter(
             'manipulator_ik_solver', ''
         ).value
@@ -96,17 +106,9 @@ class RevisedPlanningClient(Node):
         self._request_timeout = self.declare_parameter(
             'request_timeout', 90.0
         ).value
-        self._joint_names = self.declare_parameter(
-            'joint_names',
-            [
-                'shoulder_pan_joint',
-                'shoulder_lift_joint',
-                'elbow_joint',
-                'wrist_1_joint',
-                'wrist_2_joint',
-                'wrist_3_joint',
-            ],
-        ).value
+        self._joint_names = declare_required(
+            self, 'joint_names', Parameter.Type.STRING_ARRAY
+        )
         self._target_position = self.declare_parameter(
             'target_position', [0.40, -0.20, 0.45]
         ).value
@@ -162,6 +164,14 @@ class RevisedPlanningClient(Node):
             qos_profile_sensor_data,
         )
 
+        self._environment_client = None
+        self._environment_future = None
+        self._environment_verified = not self._environment_name
+        if self._environment_name:
+            self._environment_client = self.create_client(
+                GetEnvironmentInformation,
+                f'/{self._monitor_namespace}/get_tesseract_information',
+            )
         self._latest_joint_state: Optional[JointState] = None
         self._goal_sent = False
         self._finished = False
@@ -277,6 +287,37 @@ class RevisedPlanningClient(Node):
             check_profile_names(program, self._profiles)
         return program
 
+    def _environment_is_expected(self) -> bool:
+        """True once the server reports the environment of the robot file.
+
+        Stops the run when it is another one (e.g. the server loaded the dual FR3 cell but the
+        client was started with robot:=ur5e). Asks again on the next tick while unanswered.
+        """
+        if self._environment_verified:
+            return True
+        if self._environment_future is None:
+            if self._environment_client.service_is_ready():
+                self._environment_future = self._environment_client.call_async(
+                    GetEnvironmentInformation.Request(flags=0)
+                )
+            return False
+        if not self._environment_future.done():
+            return False
+        result = self._environment_future.result()
+        self._environment_future = None
+        if result is None or not result.success:
+            return False
+        if result.id != self._environment_name:
+            self._finish(
+                False,
+                f"The planning server runs the environment '{result.id}' but the robot file "
+                f"expects '{self._environment_name}'. Start the client with the matching "
+                'robot:= argument, or set environment_name to an empty string to skip this check.',
+            )
+            return False
+        self._environment_verified = True
+        return True
+
     def _try_send_goal(self) -> None:
         if self._goal_sent or self._finished:
             return
@@ -285,6 +326,10 @@ class RevisedPlanningClient(Node):
             self._finish(
                 False, 'Timed out waiting for the planning server or joint state'
             )
+            return
+
+        # First, so a wrong robot is reported at once, not as a joint state timeout.
+        if not self._environment_is_expected():
             return
 
         start_positions = self._get_start_positions()

@@ -26,13 +26,38 @@ commands in the next sections.
 docker compose run --rm --no-deps revised_planning_client_py bash -lc "source ~/.bashrc && <launch file>"
 ```
 
+## Choosing the robot
+
+Everything that belongs to the robot is in `robots/<robot>.yaml`: the manipulator group, frames, IK solver,
+joint names, the controller action that drives it and `environment_name`, the environment the planning server
+must be running. A task config (section 1) only says what to plan.
+
+| Robot (`robot:=`) | Server environment | Manipulator | Controller action |
+| --- | --- | --- | --- |
+| `ur5e` (default) | `simple_ur_cell` | `ur_arm`, `tool0` | `/scaled_joint_trajectory_controller/follow_joint_trajectory` |
+| `dual_fr3_left` | `dual_fr3_cell` | `left_arm`, `left_fr3_hand_tcp`, 7 joints | `/left_arm_controller/follow_joint_trajectory` |
+| `dual_fr3_right` | `dual_fr3_cell` | `right_arm`, `right_fr3_hand_tcp`, 7 joints | `/right_arm_controller/follow_joint_trajectory` |
+| `dual_fr3_both` | `dual_fr3_cell` | `both_arms`, 14 joints | none: the server rejects the group ("Groups with multiple chains"), plan-only |
+
+```bash
+ros2 launch revised_planning_client_py revised_planning_client.launch.py                                                      # ur5e
+ros2 launch revised_planning_client_py revised_planning_client.launch.py robot:=dual_fr3_left config:=dual_fr3_joint_target_client.yaml
+```
+
+The robot file is passed first, so a value in the task config overrides it. The robot values have **no defaults** in
+the nodes: a node started without a robot file stops and names the missing parameter. The client also asks the
+server for its environment name before planning and stops with a clear message when it is another one (the
+server runs `dual_fr3_cell`, the robot file expects `simple_ur_cell`); set `environment_name` to an empty
+string to skip that check. A new robot is a new file in `robots/` (it needs one rebuild, like a new config).
+Switching the server to another robot is `ROBOT_DESCRIPTIONS_IMAGE` in the planning server's `docker/.env`.
+
 ## 1. Planning client
 
 ```bash
 ros2 launch revised_planning_client_py revised_planning_client.launch.py
 ```
 
-It waits for the server and a complete `/joint_states` message, then plans the program (section 2; empty `program` plans from the current joints to `target_position` / `target_orientation`)
+It uses `robot:=` (default `ur5e`) and waits for the server and a complete `/joint_states` message, then plans the program (section 2; empty `program` plans from the current joints to `target_position` / `target_orientation`)
 with the pipeline in `task_name`. All parameters are in
 `config/revised_planning_client.yaml` and are listed in [config/README.md](config/README.md). A run
 that works ends with `Planning succeeded: N trajectory states`. The yaml is read at launch, so editing
@@ -69,7 +94,7 @@ colcon build --symlink-install --packages-select revised_planning_client_py
 place and detaches it. Start the server, the conversion service and (for `execute_trajectories`) the executor, then:
 
 ```bash
-ros2 launch revised_planning_client_py pick_and_place.launch.py
+ros2 launch revised_planning_client_py pick_and_place.launch.py   # robot:=ur5e by default; its own yaml is read after the robot file
 ```
 
 It runs in stages: before each one (remove the box, add it, plan the pick, execute the pick, attach, plan the place,
@@ -105,21 +130,27 @@ also be overridden without editing the yaml:
 
 ```bash
 ros2 run revised_planning_client_py modify_scene_client --ros-args \
-  -p modify_scene:=remove -p collision_object_name:=obstacle
+  -p modify_scene:=remove -p collision_object_name:=collision-obstacle
 ```
 
 ## 4. Trajectory executor
 
 ```bash
-ros2 run revised_planning_client_py trajectory_executor
+ros2 launch revised_planning_client_py trajectory_executor.launch.py                               # ur5e
+ros2 launch revised_planning_client_py trajectory_executor.launch.py robot:=dual_fr3_left name:=left_executor
 ```
+
+The joints and the controller action come from the robot file (`robot:=`, default `ur5e`); there is no default
+without it, so `ros2 run … trajectory_executor` alone stops. `name:=` sets the node name and so the service
+names (`/left_executor/execute`): give each FR3 arm its own executor. In the root compose,
+`ROBOT=dual_fr3_left docker compose up -d trajectory_executor` starts it for an arm.
 
 It keeps the latest trajectory published on `trajectory_topic` and moves nothing until it is called, so
 the plan can be checked in RViz first:
 
 ```bash
-ros2 service call /trajectory_executor/execute std_srvs/srv/Trigger
-ros2 service call /trajectory_executor/cancel std_srvs/srv/Trigger   # aborts a running motion
+ros2 service call /trajectory_executor/execute std_srvs/srv/Trigger          # /<name>/execute with name:=
+ros2 service call /trajectory_executor/cancel std_srvs/srv/Trigger           # aborts a running motion
 ```
 
 `execute` sends the trajectory to the controller's `FollowJointTrajectory` action. It is refused when no

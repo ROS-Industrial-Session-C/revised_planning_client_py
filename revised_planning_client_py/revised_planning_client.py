@@ -1,11 +1,13 @@
 from datetime import datetime
 import importlib
+import inspect
 import os
 from typing import List, Optional
 from zoneinfo import ZoneInfo
 
 from action_msgs.msg import GoalStatus
 from ament_index_python.packages import get_package_share_directory
+from geometry_msgs.msg import PoseStamped
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.duration import Duration
@@ -113,6 +115,9 @@ class RevisedPlanningClient(Node):
         self._target_orientation = self.declare_parameter(
             'target_orientation', [0.0, 1.0, 0.0, 0.0]
         ).value
+        # Non-empty: wait for one geometry_msgs/PoseStamped there and use it as the target
+        # (instead of target_position / target_orientation). Its frame_id must be working_frame.
+        self._target_topic = self.declare_parameter('target_topic', '').value
 
         self._validate_parameters()
         # Empty profiles_file sends no profiles: the server uses its defaults.
@@ -163,6 +168,11 @@ class RevisedPlanningClient(Node):
         )
 
         self._latest_joint_state: Optional[JointState] = None
+        self._target_received = not self._target_topic
+        if self._target_topic:
+            self._target_subscription = self.create_subscription(
+                PoseStamped, self._target_topic, self._target_callback, 10
+            )
         self._goal_sent = False
         self._finished = False
         self._successful = False
@@ -177,6 +187,12 @@ class RevisedPlanningClient(Node):
         self.get_logger().info(
             f"Waiting for '{self._action_name}' and a complete "
             '/joint_states message'
+            + (
+                f", and a PoseStamped on '{self._target_topic}' "
+                f"(frame '{self._working_frame}')"
+                if self._target_topic
+                else ''
+            )
         )
 
     # ==================================================================
@@ -225,6 +241,27 @@ class RevisedPlanningClient(Node):
     def _joint_state_callback(self, message: JointState) -> None:
         self._latest_joint_state = message
 
+    def _target_callback(self, message: PoseStamped) -> None:
+        """Take the first target pose; it must be given in working_frame (no TF lookup)."""
+        if self._target_received or self._goal_sent:
+            return
+        if message.header.frame_id.lstrip('/') != self._working_frame:
+            self.get_logger().error(
+                f"Ignoring the target on '{self._target_topic}': frame_id "
+                f"'{message.header.frame_id}' is not the working frame '{self._working_frame}'"
+            )
+            return
+        position = message.pose.position
+        orientation = message.pose.orientation
+        self._target_position = [position.x, position.y, position.z]
+        self._target_orientation = [orientation.x, orientation.y, orientation.z, orientation.w]
+        self._target_received = True
+        self.get_logger().info(
+            f'Target received: position {[round(v, 4) for v in self._target_position]}, '
+            f'orientation {[round(v, 4) for v in self._target_orientation]} in '
+            f"'{self._working_frame}'"
+        )
+
     def _get_start_positions(self) -> Optional[List[float]]:
         joint_state = self._latest_joint_state
         if joint_state is None or len(joint_state.name) != len(
@@ -265,8 +302,17 @@ class RevisedPlanningClient(Node):
         module = importlib.import_module(
             f'revised_planning_client_py.programs.{self._program}'
         )
+        # Programs whose build_program() takes the target get it (e.g. side_approach_retreat);
+        # the others are called as before.
+        target = {}
+        parameters = inspect.signature(module.build_program).parameters
+        if 'target_position' in parameters and 'target_orientation' in parameters:
+            target = {
+                'target_position': self._target_position,
+                'target_orientation': self._target_orientation,
+            }
         program = module.build_program(
-            self._joint_names, start_positions, manipulator_info
+            self._joint_names, start_positions, manipulator_info, **target
         )
         if not isinstance(program, CompositeInstruction):
             raise ValueError(
@@ -289,6 +335,8 @@ class RevisedPlanningClient(Node):
 
         start_positions = self._get_start_positions()
         if start_positions is None or not self._action_client.server_is_ready():
+            return
+        if not self._target_received:
             return
 
         try:

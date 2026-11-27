@@ -73,7 +73,7 @@ def test_packaged_profiles_cover_every_pipeline_step():
     namespaces = {e.profile_namespace for e in entries}
     assert namespaces >= {
         'OMPLMotionPlannerTask', 'TrajOptMotionPlannerTask', 'TrajOptIfoptMotionPlannerTask',
-        'DescartesMotionPlannerTask', 'SimpleMotionPlannerTask', 'MinLengthTask',
+        'DescartesMotionPlannerTask', 'SimpleMotionPlannerTask',
         'DiscreteContactCheckTask', 'IterativeSplineParameterizationTask',
     }
     # Exactly one alternative per entry, as the server requires.

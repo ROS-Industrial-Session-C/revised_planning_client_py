@@ -52,6 +52,10 @@ setup(
             'revised_planning_client_py.modify_scene_client:main',
             'trajectory_executor = '
             'revised_planning_client_py.trajectory_executor:main',
+            'tf_target_client = '
+            'revised_planning_client_py.tf_target_client:main',
+            'tf_pose_publisher = '
+            'revised_planning_client_py.tf_pose_publisher:main',
         ],
     },
 )

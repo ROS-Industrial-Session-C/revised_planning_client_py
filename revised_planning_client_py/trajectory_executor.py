@@ -1,5 +1,6 @@
 from typing import Dict, Optional
 
+from action_msgs.msg import GoalStatus
 from builtin_interfaces.msg import Duration as DurationMsg
 from control_msgs.action import FollowJointTrajectory
 import rclpy
@@ -171,14 +172,24 @@ class TrajectoryExecutor(Node):
     def _result_callback(self, future) -> None:
         result = future.result()
         self._goal_handle = None
+        # A cancelled goal still carries error_code 0 (SUCCESSFUL), so the goal status
+        # decides first.
+        if result.status == GoalStatus.STATUS_CANCELED:
+            self.get_logger().warn(
+                'Execution cancelled before the end of the trajectory'
+            )
+            return
         code = result.result.error_code
-        if code == FollowJointTrajectory.Result.SUCCESSFUL:
+        if (
+            result.status == GoalStatus.STATUS_SUCCEEDED
+            and code == FollowJointTrajectory.Result.SUCCESSFUL
+        ):
             self.get_logger().info('Trajectory executed')
             if self._clear_after_success:
                 self._stored = None
         else:
             self.get_logger().error(
-                f'Execution ended with error_code {code}: '
+                f'Execution ended with goal status {result.status}, error_code {code}: '
                 f'{result.result.error_string or "no message"}'
             )
 

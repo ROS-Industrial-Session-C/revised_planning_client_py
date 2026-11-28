@@ -7,6 +7,8 @@ Python clients for the revised Tesseract planning server.
 | `revised_planning_client` | Sends one planning goal (`GetMotionPlan`) and publishes the planned trajectory. |
 | `modify_scene_client` | Adds or removes one object (box, sphere or cylinder) in the server's live environment. |
 | `trajectory_executor` | Runs the latest planned trajectory on the controller when called. |
+| `planning_ui` | Window to build, preview and plan waypoint programs, see [docs/planning_ui/README.md](docs/planning_ui/README.md). Separate code (`planning_ui/`). |
+| `planning_web` | The same in a browser (Viser), see [docs/planning_ui/WEB.md](docs/planning_ui/WEB.md). Separate code (`planning_web/`). |
 
 The nodes are independent. The planning client never changes the scene, the modify scene client
 never plans, and the executor only runs what was planned. A scene change goes into the server's **live** environment: it stays for every

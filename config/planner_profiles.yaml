@@ -67,9 +67,9 @@ profiles:
             default_margin: 0.0
             pair_margin_override_type: MODIFY
             pair_margins:
-              - {first_link: table, second_link: egp64_base_link, margin: 0.04}
-              - {first_link: table, second_link: egp64_left_finger, margin: 0.04}
-              - {first_link: table, second_link: egp64_right_finger, margin: 0.04}
+              - {first_link: table, second_link: egu50_base_link, margin: 0.04}
+              - {first_link: table, second_link: egu50_jaw_left, margin: 0.04}
+              - {first_link: table, second_link: egu50_jaw_right, margin: 0.04}
           collision_check_config: &lvs_table
             evaluator_type: LVS_DISCRETE
             longest_valid_segment_length: 0.02
@@ -81,9 +81,9 @@ profiles:
             default_margin: 0.0
             pair_margin_override_type: MODIFY
             pair_margins:
-              - {first_link: table, second_link: egp64_base_link, margin: 0.02}
-              - {first_link: table, second_link: egp64_left_finger, margin: 0.02}
-              - {first_link: table, second_link: egp64_right_finger, margin: 0.02}
+              - {first_link: table, second_link: egu50_base_link, margin: 0.02}
+              - {first_link: table, second_link: egu50_jaw_left, margin: 0.02}
+              - {first_link: table, second_link: egu50_jaw_right, margin: 0.02}
           collision_check_config: *lvs_table
           collision_coeff_data:
             default_coefficient: 20.0
@@ -111,10 +111,10 @@ profiles:
               - {first_link: obj_2, second_link: wrist_1_link, margin: 0.03}
               - {first_link: obj_2, second_link: wrist_2_link, margin: 0.03}
               - {first_link: obj_2, second_link: wrist_3_link, margin: 0.03}
-              - {first_link: obj_2, second_link: egp64_base_link, margin: 0.03}
-              - {first_link: obj_2, second_link: egp64_left_finger, margin: 0.03}
-              - {first_link: obj_2, second_link: egp64_right_finger, margin: 0.03}
-              - {first_link: egp64_base_link, second_link: upper_arm_link, margin: 0.01}
+              - {first_link: obj_2, second_link: egu50_base_link, margin: 0.03}
+              - {first_link: obj_2, second_link: egu50_jaw_left, margin: 0.03}
+              - {first_link: obj_2, second_link: egu50_jaw_right, margin: 0.03}
+              - {first_link: egu50_base_link, second_link: upper_arm_link, margin: 0.01}
           collision_check_config: &lvs_check
             evaluator_type: LVS_DISCRETE
             longest_valid_segment_length: 0.02  # finer than the final contact check's 0.05
@@ -131,10 +131,10 @@ profiles:
               - {first_link: obj_2, second_link: wrist_1_link, margin: 0.01}
               - {first_link: obj_2, second_link: wrist_2_link, margin: 0.01}
               - {first_link: obj_2, second_link: wrist_3_link, margin: 0.01}
-              - {first_link: obj_2, second_link: egp64_base_link, margin: 0.01}
-              - {first_link: obj_2, second_link: egp64_left_finger, margin: 0.01}
-              - {first_link: obj_2, second_link: egp64_right_finger, margin: 0.01}
-              - {first_link: egp64_base_link, second_link: upper_arm_link, margin: 0.001}
+              - {first_link: obj_2, second_link: egu50_base_link, margin: 0.01}
+              - {first_link: obj_2, second_link: egu50_jaw_left, margin: 0.01}
+              - {first_link: obj_2, second_link: egu50_jaw_right, margin: 0.01}
+              - {first_link: egu50_base_link, second_link: upper_arm_link, margin: 0.001}
           collision_check_config: *lvs_check
           collision_coeff_data:
             default_coefficient: 100.0

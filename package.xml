@@ -20,6 +20,15 @@
   <exec_depend>tesseract_planning_instruction_msgs</exec_depend>
   <exec_depend>trajectory_msgs</exec_depend>
 
+  <!-- planning UI (revised_planning_client_py/planning_ui) -->
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>interactive_markers</exec_depend>
+  <exec_depend>python_qt_binding</exec_depend>
+  <exec_depend>tesseract_planning_kinematics_msgs</exec_depend>
+  <exec_depend>visualization_msgs</exec_depend>
+  <!-- planning web UI (planning_web): pip viser, trimesh, pycollada (planning_web.Dockerfile) -->
+  <exec_depend>python3-numpy</exec_depend>
+
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>

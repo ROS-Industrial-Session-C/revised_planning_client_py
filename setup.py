@@ -70,6 +70,10 @@ setup(
             'revised_planning_client_py.modify_scene_client:main',
             'trajectory_executor = '
             'revised_planning_client_py.trajectory_executor:main',
+            'planning_ui = '
+            'revised_planning_client_py.planning_ui.main:main',
+            'planning_web = '
+            'revised_planning_client_py.planning_web.main:main',
         ],
     },
 )

@@ -185,8 +185,12 @@ class RevisedPlanningClient(Node):
         self._send_timer = self.create_timer(0.2, self._try_send_goal)
 
         self.get_logger().info(
-            f"Waiting for '{self._action_name}' and a complete "
-            '/joint_states message'
+            f"Waiting for '{self._action_name}', "
+            + (
+                f"'{self._trajectory_conversion_service}' and "
+                if self._trajectory_conversion_client is not None else ''
+            )
+            + 'a complete /joint_states message'
         )
 
     # ==================================================================
@@ -334,6 +338,12 @@ class RevisedPlanningClient(Node):
 
         start_positions = self._get_start_positions()
         if start_positions is None or not self._action_client.server_is_ready():
+            return
+        # Planning can finish before a fresh process has discovered this service.
+        if (
+            self._trajectory_conversion_client is not None
+            and not self._trajectory_conversion_client.service_is_ready()
+        ):
             return
 
         try:

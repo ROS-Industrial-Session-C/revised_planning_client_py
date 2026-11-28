@@ -13,7 +13,7 @@ revised_planning_client:
     trajectory_conversion_timeout: 5.0
     monitor_namespace: revised_planning_server
     explain: true # request the task graph so a failure names the failing task
-    task_name:  FreespacePipeline # CartesianPipeline # DescartesFPipeline # TrajOptPipeline # OMPLPipeline
+    task_name: TrajOptPipeline # FreespacePipeline # CartesianPipeline # DescartesFPipeline # OMPLPipeline
     executor_name: TaskflowExecutor
     target_position: [0.4, -0.20, 0.45] # start_to_target only, m
     target_orientation: [0.0, 1.0, 0.0, 0.0] # x, y, z, w

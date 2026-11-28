@@ -67,3 +67,17 @@ def test_constraint_line_is_linear_after_the_approach_with_free_yaw():
     assert list(waypoint.upper_tolerances) == [0.0, 0.0, 0.0, 0.0, 0.0, 2.4]
     ys = [m.waypoint.cartesian[0].transform.position.y for m in moves]
     assert ys == pytest.approx([-0.2, -0.12, -0.04, 0.04, 0.12, 0.2])
+
+
+def test_go_ready_is_one_joint_move_from_the_start_to_the_ready_pose():
+    module = importlib.import_module('revised_planning_client_py.programs.go_ready')
+    joint_names = list(module.READY)
+    program = module.build_program(joint_names, [0.1] * 6, ManipulatorInfo(manipulator='ur_arm'))
+
+    start, target = program.instructions
+    assert list(start.waypoint.state[0].position) == [0.1] * 6
+    assert len(target.waypoint.joint) == 1 and not target.waypoint.cartesian
+    goal = target.waypoint.joint[0]
+    assert list(goal.joint_names) == joint_names
+    assert list(goal.position) == [module.READY[name] for name in joint_names]
+    check_profile_names(program, load_profiles(str(ROOT / 'config' / 'planner_profiles.yaml')))

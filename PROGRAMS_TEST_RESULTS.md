@@ -4,6 +4,10 @@ Results of running the programs in this directory. Each section is one program. 
 successful runs out of runs; the scene had no obstacle box unless stated. Robot: `ur_arm` with the
 EGP64 gripper, table top at z = 0 in `base_link`.
 
+**These results are from the old robot model.** The descriptions image now has an EGU 50 on a tool
+changer, which reaches about 8 to 9 cm lower. At z = 0.25 the `three_waypoints` poses now put the
+jaws inside the table. See "EGU 50 retest" at the end of this file.
+
 ## three_waypoints
 
 Three Cartesian waypoints, tool pointing down, all at the same height z, FREESPACE moves:
@@ -121,3 +125,62 @@ on the live stack (`ROS_DOMAIN_ID=0`). Margins are pair margins between the box 
 * `enable_collision: false` needs `allow_collision: true`; either alone is rejected.
 * Not tested: `TrajOptPipeline` and `FreespacePipeline` on this program, the other variants
   (`SAFE_MARGIN`, `CONTINUOUS`, `COST*`), repeated runs.
+
+## EGU 50 retest (2026-11-28)
+
+Server: `revised_planning_server` (`yasmine_drafts`) with `simple_ur_cell_descriptions:jazzy`,
+`use_tool_changer:=true`, on a private `ROS_DOMAIN_ID`, no added scene objects. The start pose was a
+fixed `/joint_states` publisher, not a controller; nothing was executed.
+
+Poses: **straight-up** = (pan, lift, elbow, w1, w2, w3) = (0, -1.57, 0, -1.57, 0, 0), what the running
+mock reported (singular). **ready** = (0, -1.5708, 1.5708, -1.5708, -1.5708, 0). **end** = where
+`three_waypoints` finishes, (-1.231, -1.349, -2.124, -1.240, 1.571, -2.802).
+
+### Why z = 0.25 stopped working
+
+With the tool down the EGU 50 jaws reach about 0.277 m below `tool0`. At z = 0.25 none of the IK
+solutions of the three waypoints is collision-free (0/4, 0/8, 0/8: jaws in the table). The first
+collision-free height tried was 0.28 (3 mm clearance). The program now uses z = 0.35.
+
+### Comparison at z = 0.35, `FREESPACE_TABLE`, 8 runs each (successes)
+
+| Start | Profile | `TrajOptPipeline` | `FreespacePipeline` | `OMPLPipeline` |
+| --- | --- | --- | --- | --- |
+| ready | old `egp64` link names | 8 | 1 | 3 |
+| ready | `egu50` link names | 8 | 2 | 2 |
+| ready | no profile file | 8 | 1 | 3 |
+| straight-up | old `egp64` link names | 0 | 1 | 2 |
+| straight-up | `egu50` link names | 0 | 2 | 3 |
+| straight-up | no profile file | 0 | 1 | 3 |
+
+`TrajOptPipeline` also failed 0/8 from **end**, and 0/8 from straight-up with a joint move to the
+ready pose added as the first move of the program. `OMPLPipeline` failures were contacts found by the
+final contact check; `FreespacePipeline` failed in that check or TrajOpt did not converge. The causes
+were not investigated further.
+
+### Final setup (the committed configs, no overrides)
+
+| Plan | Start | Result |
+| --- | --- | --- |
+| `go_ready.yaml` | straight-up | 20/20 |
+| `go_ready.yaml` | end | 20/20 |
+| `revised_planning_client.yaml` (`three_waypoints`) | ready | 30/30 |
+
+`go_ready` also planned 8/8 from straight-up with `FreespacePipeline` and `OMPLPipeline`.
+
+One planned trajectory of each was checked with Tesseract's discrete contact checker, 50 joint-space
+steps between states: no contact. Leaving out the fixed `base_link_inertia`/`upper_arm_link` gap
+(17 mm), the nearest pairs were:
+
+| Trajectory | Nearest pair |
+| --- | --- |
+| `three_waypoints`, `egu50` link names | `egu50_jaw_left`/`table` 40 mm |
+| `three_waypoints`, old `egp64` link names | `egu50_jaw_left`/`table` under 0.5 mm |
+| `go_ready` (both starts) | `camera_2`/`wrist_1_link` 63 mm |
+
+So a successful plan does not by itself mean there is clearance: with the old names the 4 cm table
+margin did not apply to the gripper. The free-space moves dip between the waypoints (`tool0` down to
+z = 0.287 in the old-names path).
+
+Not retested with the EGU 50: `constraint_ee_down`, `collision`, `whiteboard_write`, the demo configs,
+the dual FR3 configs and `pick_and_place` (which still uses the `egp64_tcp` frame).

@@ -116,7 +116,7 @@ you do not edit them to switch examples. The package README explains the command
 
 | Example | `task_name` | Box |
 | --- | --- | --- |
-| `three_waypoints` | `TrajOptPipeline` with `FREESPACE_TABLE` (`OMPLPipeline` and `FreespacePipeline` often fail the contact check near the table, see PROGRAMS_TEST_RESULTS.md) | none |
+| `three_waypoints` | `TrajOptPipeline` with `FREESPACE_TABLE`, from the ready pose: run `go_ready` first (`config:=go_ready.yaml`). `OMPLPipeline` and `FreespacePipeline` were unreliable, see PROGRAMS_TEST_RESULTS.md | none |
 | `constraint_ee_down` | `TrajOptPipeline` (`DescartesFPipeline` to compare: it draws a straight line) | none |
 | `whiteboard_write` | any | none |
 | `collision` | `FreespacePipeline` for `SMALL_MARGIN`, `SAFE_MARGIN`, `CONTINUOUS` (also `CartesianPipeline`); `TrajOptPipeline` for `COST`, `CONSTRAINT`, `COST_AND_CONSTRAINT` | add it first (`scene:=collision_scene`) |
@@ -166,7 +166,7 @@ conversion service and run the client with the same `ROS_DOMAIN_ID` (for example
 
 | Example | In RViz |
 | --- | --- |
-| `three_waypoints` | the tool passes (-0.2, 0.7, 0.25), (-0.2, 0.4, 0.25) and (0.0, 0.4, 0.25) in order |
+| `three_waypoints` | the tool passes (-0.2, 0.7, 0.35), (-0.2, 0.4, 0.35) and (0.0, 0.4, 0.35) in order |
 | `constraint_ee_down` | the tool points down along six waypoints at x = 0.35, z = 0.40. With TrajOpt the joints change quickly at waypoints 3 and 4; Descartes is straight |
 | `collision` | the path goes round the box (it turns the tool down at the start pose, then translates to the target; set the start position in move 1 to your start pose). Edit `PROFILE` in the program: `SMALL_MARGIN`, `SAFE_MARGIN`, `CONTINUOUS` (`FreespacePipeline`; planning margin is always larger than the final check's; OMPL is random, run a variant a few times) or `COST`, `CONSTRAINT`, `COST_AND_CONSTRAINT` (`TrajOptPipeline`, TrajOpt alone) |
 

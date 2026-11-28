@@ -74,7 +74,8 @@ ros2 launch revised_planning_client_py revised_planning_client.launch.py
 
 | Program | What it plans |
 | --- | --- |
-| `three_waypoints` | The tool passes three poses in order, close to the table. The shortest program: read it first. |
+| `go_ready` | One joint move to the ready pose (UR5e). Run it before `three_waypoints` (`config:=go_ready.yaml`). |
+| `three_waypoints` | The tool passes three poses in order, close to the table. The shortest program: read it first. Plan it from the ready pose. |
 | `constraint_ee_down` | Six waypoints along a line with the tool pointing down; yaw is free. |
 | `collision` | Round a box, with a collision-config variant chosen by `PROFILE`. |
 | `whiteboard_write` | Writes text on a flat board. |

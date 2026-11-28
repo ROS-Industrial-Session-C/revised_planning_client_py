@@ -6,6 +6,9 @@ from tesseract_planning_instruction_msgs.msg import StateWaypoint
 
 # Profile from config/planner_profiles.yaml.
 PROFILE = 'FREESPACE_TABLE'
+# Start from the ready pose (run the go_ready program first).
+# The waypoints are at z = 0.35 m: with the tool down the EGU 50 jaws reach about 0.277 m below
+# tool0, so their tips are about 7 cm above the table top (z = 0 in base_link).
 
 
 def build_program(joint_names, start_positions, manipulator_info):
@@ -31,7 +34,7 @@ def build_program(joint_names, start_positions, manipulator_info):
     waypoint_1 = CartesianWaypoint()
     waypoint_1.transform.position.x = -0.2
     waypoint_1.transform.position.y = 0.7
-    waypoint_1.transform.position.z = 0.25
+    waypoint_1.transform.position.z = 0.35
     # Quaternion (x, y, z, w): tool z axis straight down.
     waypoint_1.transform.orientation.x = 0.0
     waypoint_1.transform.orientation.y = 1.0
@@ -49,7 +52,7 @@ def build_program(joint_names, start_positions, manipulator_info):
     waypoint_2 = CartesianWaypoint()
     waypoint_2.transform.position.x = -0.2
     waypoint_2.transform.position.y = 0.4
-    waypoint_2.transform.position.z = 0.25
+    waypoint_2.transform.position.z = 0.35
     waypoint_2.transform.orientation.x = 0.0
     waypoint_2.transform.orientation.y = 1.0
     waypoint_2.transform.orientation.z = 0.0
@@ -66,7 +69,7 @@ def build_program(joint_names, start_positions, manipulator_info):
     waypoint_3 = CartesianWaypoint()
     waypoint_3.transform.position.x = 0.0
     waypoint_3.transform.position.y = 0.4
-    waypoint_3.transform.position.z = 0.25
+    waypoint_3.transform.position.z = 0.35
     waypoint_3.transform.orientation.x = 0.0
     waypoint_3.transform.orientation.y = 1.0
     waypoint_3.transform.orientation.z = 0.0

@@ -161,3 +161,47 @@ differ from `joint_names`, the waypoint times do not increase, or the arm is fur
 
 Its parameters (`trajectory_topic`, `controller_action`, `joint_names`, `start_tolerance`, `goal_time_tolerance`,
 `clear_after_success`) have defaults in `trajectory_executor.py`.
+
+A cancelled run is logged as cancelled, not as executed.
+
+A **failed** planning run publishes nothing, so the executor still holds the plan from before it. If the
+arm has not moved since, `execute` runs that older plan. After a failed run, plan again before you
+call `execute`.
+
+### With the planning server of `revised_planning_server/docker`
+
+That compose file starts the planning server, the conversion service and RViz, but no client and no
+executor. Start those two from the repository root (`tesseract_docker`), with the robot or mock running.
+Keep `--no-deps`: without it `revised_planning_client_py` also starts the old server of this compose file.
+
+```bash
+export CURRENT_UID="$(id -u):$(id -g)"
+docker compose -f compose.run.yaml up -d --no-deps trajectory_executor revised_planning_client_shell
+docker exec -it tesseract_revised_planning_client_shell bash
+```
+
+After a change of branch or a new file, build in that shell (if `colcon` cannot copy a file that no
+longer exists, remove `build/revised_planning_client_py` and `install/revised_planning_client_py`):
+
+```bash
+colcon build --symlink-install --packages-select revised_planning_client_py
+source install/setup.bash
+```
+
+The executor must be running **before** you plan: the client publishes the trajectory once and exits.
+Then, in the same shell, run these one line at a time and call `execute` only after
+`Published the native Tesseract Workbench trajectory`:
+
+```bash
+ros2 launch revised_planning_client_py revised_planning_client.launch.py config:=go_ready.yaml
+ros2 service call /trajectory_executor/execute std_srvs/srv/Trigger
+ros2 launch revised_planning_client_py revised_planning_client.launch.py     # three_waypoints
+ros2 service call /trajectory_executor/execute std_srvs/srv/Trigger
+```
+
+Wait for `Trajectory executed` (`docker logs -f tesseract_trajectory_executor`) before planning the next
+move. `execute` returns as soon as the trajectory is sent. With the arm already at the ready pose, the
+`go_ready` plan lasts 0 s and `execute` refuses it; continue with `three_waypoints`.
+
+Restart the executor after a change of its code (`docker restart tesseract_trajectory_executor`), and
+stop both with `docker compose -f compose.run.yaml rm -sf trajectory_executor revised_planning_client_shell`.

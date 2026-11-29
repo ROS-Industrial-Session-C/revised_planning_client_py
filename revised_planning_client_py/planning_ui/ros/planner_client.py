@@ -30,6 +30,8 @@ class PlanResult:
     shown_in_workbench: bool = False
     cancelled: bool = False
     dotgraph: str = ''            # the Task Composer graph of the run
+    velocities: Tuple[Tuple[float, ...], ...] = ()      # per state, joint_names order
+    accelerations: Tuple[Tuple[float, ...], ...] = ()
 
 
 Done = Callable[[PlanResult], None]
@@ -125,7 +127,9 @@ class PlannerClient:
                 tuple(trajectory.joint_names),
                 tuple(tuple(p.positions) for p in trajectory.points),
                 tuple(_seconds(p.time_from_start) for p in trajectory.points),
-                times, dotgraph=response.dotgraph)
+                times, dotgraph=response.dotgraph,
+                velocities=tuple(tuple(p.velocities) for p in trajectory.points),
+                accelerations=tuple(tuple(p.accelerations) for p in trajectory.points))
             self._show(response, label, result, done)
 
         self._run(lambda: self._action.send_goal_async(goal, feedback_callback=feedback).add_done_callback(accepted))

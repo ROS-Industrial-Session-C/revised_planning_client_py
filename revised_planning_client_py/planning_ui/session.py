@@ -11,15 +11,18 @@ import time
 from dataclasses import dataclass, field, replace
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
+from tesseract_msgs.msg import Joint
+from tesseract_msgs.srv import GetEnvironmentInformation
 
 from revised_planning_client_py.planning_ui import ik_choice, plan_match, planner_help
 from revised_planning_client_py.planning_ui.model import (
     CartesianTarget, JointTarget, Move, NO_TOLERANCE, Pose, Program)
 from revised_planning_client_py.planning_ui.plan_history import (
-    PlanHistory, PlanInput, PlanRecord, PlanView)
+    JointLimit, PlanHistory, PlanInput, PlanRecord, PlanView)
 from revised_planning_client_py.planning_ui.profile_workspace import ProfileWorkspace
 from revised_planning_client_py.planning_ui.ros import ghosts as ghost_colors
 from revised_planning_client_py.planning_ui.ros import messages, program_loader
+from revised_planning_client_py.planning_ui.ros.environment_client import EnvironmentClient
 from revised_planning_client_py.planning_ui.ros.ghosts import GhostPublisher
 from revised_planning_client_py.planning_ui.ros.joint_state_reader import JointStateReader
 from revised_planning_client_py.planning_ui.ros.kinematics_client import EnvironmentInfo, KinematicsClient
@@ -34,6 +37,14 @@ FK_TIMEOUT = 20.0        # s to wait for the tool poses of a plan
 JOINTS_PERIOD = 0.1      # s between readings of the joint states
 GHOST_PREVIEW = 'preview'
 GHOST_PLANNED = 'planned'
+
+
+def joint_limits(joints) -> Dict[str, JointLimit]:
+    """The limits of the moving joints of a GetEnvironmentInformation reply."""
+    moving = (Joint.REVOLUTE, Joint.CONTINUOUS, Joint.PRISMATIC)
+    return {j.name: JointLimit(j.limits.lower, j.limits.upper, j.limits.velocity, j.limits.acceleration,
+                               j.type == Joint.PRISMATIC)
+            for j in joints if j.type in moving and not j.limits.empty}
 
 
 @dataclass
@@ -73,12 +84,17 @@ class Session:
         self._listener = listener
         self.kinematics = KinematicsClient(node, kinematics_namespace, run)
         self.planner = PlannerClient(node, run=run, **planner_args)
+        self.server_environment = EnvironmentClient(
+            node, planner_args.get('monitor_namespace', 'revised_planning_server'), run)
         self.ghosts = ghosts if ghosts is not None else GhostPublisher(node)
         self.markers = (markers_factory or WaypointMarkers)(node, self._drag_from_ros, self._select_from_ros)
         self._joint_reader = JointStateReader(node.get_name())
         node.create_timer(JOINTS_PERIOD, self._read_joints)
 
         self.environment: Optional[EnvironmentInfo] = None
+        self.joint_limits: Dict[str, JointLimit] = {}        # as loaded on the planning server
+        self._limits_wanted = True
+        self._limits_pending = False
         self.program = Program()
         self.selected: Optional[int] = None
         self.preview: Optional[Preview] = None
@@ -124,7 +140,24 @@ class Session:
     def ik_groups(self) -> List[str]:
         return [g.name for g in self.environment.groups if g.has_ik] if self.environment else []
 
+    def _load_joint_limits(self) -> None:
+        if self._limits_pending or not self.server_environment.ready():
+            return
+        self._limits_pending = True
+        self.server_environment.info(
+            GetEnvironmentInformation.Request.JOINT_LIST,
+            lambda response, error: self._post(lambda: self._joint_limits_reply(response, error)))
+
+    def _joint_limits_reply(self, response, error) -> None:
+        self._limits_pending = False
+        if error:
+            return  # asked again at the next look at the environment
+        self._limits_wanted = False
+        self.joint_limits = joint_limits(response.joints)
+
     def _poll_environment(self) -> None:
+        if self._limits_wanted:
+            self._load_joint_limits()
         if not self.kinematics.ready():
             if self.environment is not None:
                 self._say('the kinematics service is gone: previews stopped')
@@ -142,6 +175,9 @@ class Session:
             return
         old = self.environment
         self.environment = info
+        if old is None or (old.environment_id, old.revision) != (info.environment_id, info.revision):
+            self._limits_wanted = True
+            self._load_joint_limits()
         if old is not None and old.environment_id == info.environment_id and \
                 {g.name for g in old.groups} == {g.name for g in info.groups} and old.revision == info.revision:
             return
@@ -693,7 +729,7 @@ class Session:
         else:
             outcome = 'cancelled' if result.cancelled else 'failed'
         record = self.history.add(time.strftime('%H:%M:%S'), sent, outcome, result.message,
-                                  PlanView(result), current)
+                                  PlanView(result, limits=dict(self.joint_limits)), current)
         self.shown_plan = record
         text = f'plan #{record.number}: ' + ('the cancel came too late; ' if cancel_was_late else '') + result.message
         if not current:

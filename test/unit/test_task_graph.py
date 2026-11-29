@@ -29,7 +29,7 @@ def test_compact_graph_keeps_nodes_edges_and_colours():
     compact = graph.compact_dot()
 
     assert compact.count(' -> ') == sum(len(c.edges) for c in graph.clusters) > 0
-    assert 'fillcolor=green' in compact and 'UUID' not in compact
+    assert task_graph.SHADES['green'] in compact and 'UUID' not in compact
 
 
 def test_unreadable_text_gives_an_empty_graph():

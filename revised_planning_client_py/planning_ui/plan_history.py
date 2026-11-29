@@ -20,6 +20,17 @@ class MoveSnapshot:
         return not isinstance(self.target, JointTarget)
 
 
+@dataclass(frozen=True)
+class JointLimit:
+    """The limits of one joint as loaded in Tesseract (rad or m, per s, per s^2)."""
+
+    lower: float
+    upper: float
+    velocity: float
+    acceleration: float
+    prismatic: bool = False
+
+
 @dataclass
 class PlanView:
     """The result of one planning run and where its trajectory passes the waypoints."""
@@ -29,6 +40,7 @@ class PlanView:
     points: List[Tuple[float, ...]] = field(default_factory=list)  # group joint order
     tcp: list = field(default_factory=list)                # Pose or None per point, working frame
     targets: list = field(default_factory=list)
+    limits: dict = field(default_factory=dict)             # joint -> JointLimit when planned
 
 
 @dataclass

@@ -9,6 +9,7 @@ import numpy as np
 
 from revised_planning_client_py.planning_ui.plan_history import PlanRecord
 from revised_planning_client_py.planning_ui.ros.geometry import compose
+from revised_planning_client_py.planning_web.joint_plots import JointPlots
 from revised_planning_client_py.planning_web.plan_info import MARKS, PlanInfo
 from revised_planning_client_py.planning_web.playback import Playback
 from revised_planning_client_py.planning_web.task_graph_view import TaskGraphView
@@ -81,6 +82,7 @@ class PlanPanel:
             self.path_cb = gui.add_checkbox('Tool path', True,
                                             hint='The tool positions of the states, joined by straight lines')
         self.info = PlanInfo(self._server, self._session, self._post, self._guarded, self._draw_paths)
+        self.plots = JointPlots(self._server, self._session, self._post, self._guarded)
         self.graph_view = TaskGraphView(self._server, self._session, self._post, self._guarded)
 
         @self.choose_dd.on_update
@@ -184,6 +186,7 @@ class PlanPanel:
         if self.playback is None:
             self.time_md.content = self._why_nothing_to_play(record)
         self.info.refresh()
+        self.plots.refresh()
         self.graph_view.refresh()
         self._draw_paths()
 

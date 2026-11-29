@@ -8,7 +8,7 @@ at present is greyed out, and its hint says why.
 
 from typing import Any, Callable, Dict, FrozenSet, List, Optional, Sequence
 
-from revised_planning_client_py.planning_ui import pair_margins, profile_fields as fields
+from revised_planning_client_py.planning_ui import pair_margins, planner_list, profile_fields as fields
 from revised_planning_client_py.planning_ui.profile_editor import RESET, EntryView, written
 from revised_planning_client_py.planning_ui.profile_fields import format_value, parse_value
 from revised_planning_client_py.planning_ui.profile_help import FIELD_HELP
@@ -249,7 +249,7 @@ class ProfileForm:
                 state['signature'], state['children'] = now, []
                 with box:
                     state['update'] = build(state['children'].append)
-            state['update']()
+            state['update'](force)
         self._updaters.append(update)
 
     def _read_only(self, row: Row) -> None:
@@ -273,62 +273,146 @@ class ProfileForm:
         self._updaters.append(update)
 
     def _planners(self, row: Row) -> None:
-        """OMPL runs one thread per entry. Each entry keeps its parameters while its type stays."""
+        """OMPL runs one thread per entry. Under each planner's type are its parameters."""
         path = row.path
-        kinds = [f.name for f in fields.describe(row.field.message)]
+        types = {f.name: f.message for f in fields.describe(row.field.message)}
+        kinds = list(types)
         key = (self, path)
 
-        def current() -> list:
+        def in_effect() -> list:
             return [next(iter(entry.items())) for entry in value_at(self.view.effective, path) or []]
 
         def build(keep):
             gui = self._gui
             head = gui.add_markdown('')
             keep(head)
-            handles = [gui.add_dropdown(f'planner {number}', [NONE] + kinds, initial_value=kind,
-                                        hint=f'{NONE} removes it. Parameters: edit the YAML.')
-                       for number, (kind, _) in enumerate(current(), 1)]
-            handles.append(gui.add_dropdown('add planner', [NONE] + kinds, initial_value=NONE,
-                                            hint='One thread per planner.'))
+            handles, parameter_updates = [], []
+            for place, (kind, _) in enumerate(in_effect()):
+                chosen = gui.add_dropdown(f'planner {place + 1}', [NONE] + kinds, initial_value=kind,
+                                          hint=f'{NONE} removes it.')
+                handles.append(chosen)
+                keep(chosen)
+                if not fields.describe(types[kind]):
+                    continue  # a planner without parameters
+                folder = gui.add_folder(f'{kind} parameters')
+                keep(folder)  # removes its controls with it
+                with folder:
+                    updates = [self._planner_parameter(path, place, kind, parameter)
+                               for parameter in fields.describe(types[kind])]
+                parameter_updates.append((folder, place, kind, updates))
+            added = gui.add_dropdown('add planner', [NONE] + kinds, initial_value=NONE,
+                                     hint='One thread per planner.')
+            handles.append(added)
             note = gui.add_markdown('')
-            for handle in handles + [note]:
+            back = gui.add_button('planners: default', color='gray')
+            for handle in (added, note, back):
                 keep(handle)
-            back = None
-            if path in self._written:
-                back = gui.add_button('planners: default', color='gray')
-                keep(back)
 
             def edit(event):
                 if event.client is None:
                     return
-                before, chosen = current(), []
-                for index, handle in enumerate(handles):
-                    if handle.value == NONE:
-                        continue
-                    old = before[index] if index < len(before) else None
-                    chosen.append({handle.value: (old[1] or {}) if old and old[0] == handle.value else {}})
-                self._on_edit(key, False, lambda _s, _p: {path: chosen or RESET})
+                before = [kind for kind, _ in in_effect()]
+                chosen = [None if h.value == NONE else h.value for h in handles]
+
+                def make(settings, _profiles):
+                    new = planner_list.with_types(planner_list.entries(value_at(settings, path), before), chosen)
+                    return {path: new or RESET}
+                self._on_edit(key, False, make)
             for handle in handles:
                 handle.on_update(edit)
-            if back is not None:
-                back.on_click(lambda _event: self._on_edit(key, False, self._reset_or_set(path, None)))
+            back.on_click(lambda _event: self._on_edit(key, False, self._reset_or_set(path, None)))
 
-            def update():
-                now = current()
+            def update(force):
+                now = in_effect()
                 head.content = self._label(path)
+                back.visible = path in self._written
                 if not self._pending(key):
                     for handle, (kind, _) in zip(handles, now):
                         put(handle, value=kind)
-                lines = [f'- {kind}: ' + ', '.join(f'{k}: {format_value(v)}' for k, v in values.items())
-                         for kind, values in now if values]
+                mine = planner_list.entries(value_at(self.view.settings, path), [kind for kind, _ in now])
+                for folder, place, kind, updates in parameter_updates:
+                    count = len(mine[place][1]) if place < len(mine) else 0
+                    put(folder, label=f'{kind} parameters' + (f' ({count} set)' if count else ''))
+                    for one in updates:
+                        one(force)
                 solver = value_at(self.view.effective, path[:-1]) or {}
+                note.content = ''
                 if solver.get('optimize') and all(kind == 'rrt_connect' for kind, _ in now):
-                    lines.append('\n⚠ rrt_connect is not an optimizing planner: **optimize** changes nothing '
-                                 'here. An optimizing one is, for example, rrt_star.')
-                note.content = '\n'.join(lines)
+                    note.content = ('⚠ rrt_connect is not an optimizing planner: **optimize** changes nothing '
+                                    'here. An optimizing one is, for example, rrt_star.')
             return update
 
-        self._redrawn(lambda: (len(current()), path in self._written), build)
+        self._redrawn(lambda: tuple(kind for kind, _ in in_effect()), build)
+
+    def _planner_parameter(self, path, place: int, kind: str, parameter) -> Callable[[bool], None]:
+        """One parameter of the planner in ``place``; returns what updates it."""
+        name, value_kind = parameter.name, parameter.kind
+        key = (self, path, place, name)
+
+        def effective():
+            planners = value_at(self.view.effective, path) or []
+            return (planners[place].get(kind) or {}).get(name) if place < len(planners) else None
+
+        def mine() -> bool:
+            written_list = value_at(self.view.settings, path) or []
+            return place < len(written_list) and name in (written_list[place].get(kind) or {})
+
+        def usual() -> str:
+            if not mine():
+                return format_value(effective())
+            return format_value(self.view.planner_defaults.get(kind, {}).get(name))
+
+        def change(value) -> Callable:
+            """``value`` None: unset."""
+            before = [k for k, _ in (next(iter(e.items())) for e in value_at(self.view.effective, path) or [])]
+
+            def make(settings, _profiles):
+                old = planner_list.entries(value_at(settings, path), before)
+                new = planner_list.with_parameter(old, place, kind, name, value)
+                return {} if new is None else {path: new}
+            return make
+
+        if value_kind == fields.BOOL:
+            handle = self._gui.add_dropdown(name, (DEFAULT_PREFIX + NONE, 'true', 'false'),
+                                            initial_value=DEFAULT_PREFIX + NONE)
+        else:
+            handle = self._gui.add_text(name, format_value(effective()))
+
+        @handle.on_update
+        def _(event):
+            if event.client is None:
+                return
+            text = handle.value.strip()
+            if value_kind == fields.BOOL:
+                value = None if text.startswith(DEFAULT_PREFIX) else parse_value(value_kind, text)
+                self._on_edit(key, False, change(value))
+                return
+            if text and self._same(value_kind, text, effective()):
+                self._on_edit(key, True, None)
+                return
+            try:
+                make = change(parse_value(value_kind, text) if text else None)
+            except ValueError as error:
+                message = f'{name}: {error}'
+
+                def make(_settings, _profiles):
+                    raise ValueError(message)
+            self._on_edit(key, True, make)
+
+        def update(force: bool) -> None:
+            hint = f'{kind}: {name}. Tesseract default: {usual() or "not known"}.'
+            put(handle, label=MARK + name if mine() else name)
+            if value_kind == fields.BOOL:
+                first = DEFAULT_PREFIX + (usual() or NONE)
+                put(handle, hint=hint)
+                if force or not self._pending(key):
+                    put(handle, options=(first, 'true', 'false'))
+                    put(handle, value=format_value(effective()) if mine() else first)
+                return
+            put(handle, hint=hint + ' Empty: back to the default.')
+            if force or not (self._pending(key) or self._same(value_kind, handle.value, effective())):
+                put(handle, value=format_value(effective()))
+        return update
 
     # --- pair_margins ----------------------------------------------------------
 

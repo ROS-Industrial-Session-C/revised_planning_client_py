@@ -28,6 +28,7 @@ class EntryView:
     default: Dict[str, Any]
     exists: bool
     implicit: List[str] = field(default_factory=list)  # differ from the default although not written
+    planner_defaults: Dict[str, Dict[str, Any]] = field(default_factory=dict)  # OMPL: by planner type
 
 
 @dataclass
@@ -66,6 +67,12 @@ def written(settings: Dict[str, Any], message: type) -> Dict[Path, Any]:
     return leaves(settings, message)
 
 
+def _planner_types() -> List[str]:
+    solver = {f.name: f for f in profile_fields.describe(profile_fields.profile_class('ompl_real_vector_move'))}
+    planners = {f.name: f for f in profile_fields.describe(solver['solver_config'].message)}['planners']
+    return [f.name for f in profile_fields.describe(planners.message)]
+
+
 class ProfileEditor:
     def __init__(self, resolve: Resolve):
         self._resolve = resolve
@@ -76,12 +83,20 @@ class ProfileEditor:
         exists = profiles.has_entry(namespace, name, profile_type)
         message = profile_fields.profile_class(profile_type)
 
+        # What each OMPL planner type uses when nothing is set: asked for, like every default.
+        types = _planner_types() if profile_type == 'ompl_real_vector_move' else []
+        every = [{'solver_config': {'planners': [{kind: {}} for kind in types]}}] if types else []
+
         def reply(results, error):
             if error:
                 done(None, error)
                 return
-            effective, default = results
+            effective, default = results[:2]
             result = EntryView(settings, effective, default, exists)
+            if every:
+                for entry in (results[2].get('solver_config') or {}).get('planners') or []:
+                    kind, parameters = next(iter(entry.items()))
+                    result.planner_defaults[kind] = parameters or {}
             mine, defaults = written(settings, message), leaves(default, message)
             for path, value in leaves(effective, message).items():
                 if path not in mine and path in defaults and defaults[path] != value:
@@ -89,7 +104,7 @@ class ProfileEditor:
                                            f'the default is {format_value(defaults[path])}')
             done(result, None)
 
-        self._resolve(profile_type, [settings, {}], reply)
+        self._resolve(profile_type, [settings, {}] + every, reply)
 
     def apply(self, profiles: ProfileSet, namespace: str, name: str, profile_type: str,
               changes: Dict[Path, Any], done: Callable[[Optional[ApplyReport], Optional[str]], None]) -> None:

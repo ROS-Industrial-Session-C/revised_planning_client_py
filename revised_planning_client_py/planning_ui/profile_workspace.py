@@ -81,6 +81,7 @@ class ProfileWorkspace:
         self._queue: deque = deque()
         self._applying = False
         self._origins: Dict[str, str] = {}  # name made here -> the one it was copied from
+        self._handed: List[tuple] = []      # (waypoint, saved name it was given, name it had)
 
     @property
     def busy(self) -> bool:
@@ -232,27 +233,41 @@ class ProfileWorkspace:
             number += 1
         return f'{AUTO_PREFIX}{number}'
 
-    def create_profile(self, source: str, target: str) -> None:
-        """Give the profile made here the user's name; its waypoints follow."""
+    def save_profile(self, source: str, target: str, every_waypoint: bool) -> List[tuple]:
+        """Give the profile made here the user's name; what used it follows.
+
+        ``every_waypoint``: it is a waypoint's move profile, and every other waypoint gets it too.
+        Returns ``(number, previous name)`` of the waypoints that had another profile."""
         if is_auto(target):
             raise ValueError(f'{AUTO_PREFIX}<number> names are given automatically: choose another name')
         profiles = self.current()
         profiles.rename_name(source, target)
         program = self._program()
-        for move in program.moves:
-            if move.profile == source:
-                move.profile = target
         if program.profile == source:
             program.profile = target
+        others = []
+        for number, move in enumerate(program.moves, 1):
+            if move.profile == source:
+                move.profile = target
+            elif every_waypoint:
+                others.append((number, move.profile))
+                self._handed.append((move, target, move.profile))
+                move.profile = target
         if source in self._origins:  # for revert, while the new name is not saved
             self._origins[target] = self._origins.pop(source)
         self._changed()
+        return others
 
     def revert(self) -> None:
-        """Back to the file. What uses a name that is gone goes back to the one it came from."""
+        """Back to the file. What uses a name that is gone goes back to the one it had or came
+        from."""
         profiles = self.current()
         profiles.revert()
         defined = set(profiles.names())
+        for move, saved, previous in reversed(self._handed):
+            if move.profile == saved and saved not in defined:
+                move.profile = previous
+        self._handed = []
         program = self._program()
         for holder in [program] + program.moves:
             while holder.profile not in defined and holder.profile in self._origins:

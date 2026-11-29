@@ -3,7 +3,7 @@ the plan history and editing profiles. The server is faked; its real behaviour f
 pinned by test_profile_resolver in tesseract_planning_kinematics."""
 import math
 
-from revised_planning_client_py.planning_ui import pair_margins, planner_help, profile_fields
+from revised_planning_client_py.planning_ui import pair_margins, planner_help, planner_list, profile_fields
 from revised_planning_client_py.planning_ui.ik_choice import Contact, Solution, configurations, static_pairs
 from revised_planning_client_py.planning_ui.pair_margins import MarginConfig
 from revised_planning_client_py.planning_ui.model import CartesianTarget, JointTarget, Move, Pose, Program
@@ -228,7 +228,7 @@ def test_editing_a_waypoint_never_changes_another_one_or_the_named_profile():
     assert (first.profile, second.profile) == ('CUSTOM_1', 'SHARED')
     set_time(workspace, first, 8.0)
     assert first.profile == 'CUSTOM_1'  # its own: edited in place
-    workspace.create_profile('CUSTOM_1', 'SLOW_SEARCH')
+    assert workspace.save_profile('CUSTOM_1', 'SLOW_SEARCH', every_waypoint=False) == []
     second.profile = 'SLOW_SEARCH'
     set_time(workspace, second, 9.0)
     profiles = workspace.current()
@@ -321,3 +321,27 @@ def test_what_runs_faster_than_the_programs_speed_is_found():
     program_.profile = 'DEFAULT'  # the start state is looked up by the program's name
     profiles.set_entry(SPLINE_TASK, 'DEFAULT', 'iterative_spline_composite', dict.fromkeys(factors, 0.2))
     assert speed_overrides(program_, profiles)[1][0] == ('start state', 'DEFAULT', (1.0, 1.0), True)
+
+
+def test_a_saved_move_profile_goes_to_every_waypoint_and_revert_gives_each_its_own_back():
+    moves = [Move(CartesianTarget(Pose()), profile=name) for name in ('SHARED', 'SHARED', 'DEFAULT')]
+    workspace = workspace_of(Program(moves=moves, profiles_file=''))
+    set_time(workspace, moves[0], 7.0)
+    assert workspace.save_profile('CUSTOM_1', 'PICK', every_waypoint=True) == [(2, 'SHARED'), (3, 'DEFAULT')]
+    assert [move.profile for move in moves] == ['PICK'] * 3
+    assert workspace.current().entry('OMPLMotionPlannerTask', 'SHARED', 'ompl_real_vector_move') == {}
+    workspace.revert()
+    assert [move.profile for move in moves] == ['SHARED', 'SHARED', 'DEFAULT']
+
+
+def test_editing_planners_writes_only_what_was_set():
+    defaults = planner_list.entries(None, ['rrt_connect', 'rrt_connect'])
+    first = planner_list.with_parameter(defaults, 1, 'rrt_connect', 'range', 0.5)
+    assert first == [{'rrt_connect': {}}, {'rrt_connect': {'range': 0.5}}]
+    old = planner_list.entries(first, ['rrt_connect', 'rrt_connect'])
+    # adding a planner leaves the others as they were: no default gets written
+    assert planner_list.with_types(old, ['rrt_connect', 'rrt_connect', 'rrt_star'])[:2] == first
+    assert planner_list.with_types(old, [None, 'rrt_star']) == [{'rrt_star': {}}]  # another type: its own
+    assert planner_list.with_parameter(old, 1, 'rrt_connect', 'range', None) == [{'rrt_connect': {}}] * 2
+    assert planner_list.with_parameter(old, 1, 'rrt_star', 'range', 1.0) is None  # no longer that planner
+    assert planner_list.with_parameter(old, 0, 'rrt_connect', 'range', None) is None  # nothing to unset

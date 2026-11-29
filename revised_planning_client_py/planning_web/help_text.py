@@ -52,8 +52,8 @@ names set 14 options there; the rest are Tesseract defaults.
 2. Change a value in a task's folder. It applies at once. If the server refuses it, nothing changes.
 3. `DEFAULT` and named profiles stay as they are: your change goes to a new name (`CUSTOM_1`, …).
    A move profile change is for the chosen waypoint only.
-4. To use the settings again, type a name and press **Create move profile** or **Create program
-   profile**. Then choose it for another waypoint or program.
+4. To keep the settings, type a name and press **Save move profile** (every waypoint gets it) or
+   **Save program profile**.
 5. **Plan** again and compare the plans.
 
 Every option is shown. `●` marks one written in the profile; the others show what the server uses.
@@ -64,7 +64,7 @@ hover over it to see why.
 **second_link** (its margins appear), type the margins and press **Set pair margin**. **Remove
 pair** takes it out. `every moving link` as second_link does this for one obstacle and all of the arm.
 
-Edits are lost when the page restarts unless you **Save profiles**; then **save the program** too,
+Edits are lost when the page restarts unless you **Save profiles file**; then **save the program** too,
 which holds the profile names."""
 
 FAILURES = """| You see | Likely cause | Try |

@@ -61,13 +61,15 @@ class ProfilesPanel:
         self.pipeline_md = gui.add_markdown('')
         self.waypoint_dd = gui.add_dropdown('Waypoint', [NONE])
         self.move_dd = gui.add_dropdown('move profile', [NONE])
-        self.move_name_txt = gui.add_text('move profile name', '', visible=False,
-                                          hint='To use these settings again')
-        self.move_create_btn = gui.add_button('Create move profile', visible=False)
+        self.move_name_txt = gui.add_text('move profile name', '', visible=False)
+        self.move_keep_btn = gui.add_button(
+            'Save move profile', visible=False, hint='Saves these settings under the name above and gives '
+            'it to every waypoint. The profile they came from stays as it is.')
         self.program_dd = gui.add_dropdown('program profile', [DEFAULT])
-        self.program_name_txt = gui.add_text('program profile name', '', visible=False,
-                                             hint='To use these settings again')
-        self.program_create_btn = gui.add_button('Create program profile', visible=False)
+        self.program_name_txt = gui.add_text('program profile name', '', visible=False)
+        self.program_keep_btn = gui.add_button(
+            'Save program profile', visible=False, hint='Saves these settings under the name above. The '
+            'profile they came from stays as it is.')
         self.result_md = gui.add_markdown('')
         self.warnings_md = gui.add_markdown('')
         self.tasks_box = gui.add_folder(None)
@@ -75,7 +77,7 @@ class ProfilesPanel:
             self.yaml_md = gui.add_markdown('')
         with gui.add_folder('Profiles file', expand_by_default=False):
             self.save_txt = gui.add_text('Save as', 'tuned', hint='profiles/<name>_profile.yaml')
-            self.save_btn = gui.add_button('Save profiles')
+            self.save_btn = gui.add_button('Save profiles file')
             self.revert_btn = gui.add_button('Revert to the file', color='red')
 
     def _wire(self) -> None:
@@ -92,8 +94,8 @@ class ProfilesPanel:
                     self._post(lambda: self._guarded(lambda: self._use(scope, name)))
             dropdown.on_update(choose)
 
-        for button, action in ((self.move_create_btn, lambda: self._create(MOVE)),
-                               (self.program_create_btn, lambda: self._create(PROGRAM)),
+        for button, action in ((self.move_keep_btn, lambda: self._keep(MOVE)),
+                               (self.program_keep_btn, lambda: self._keep(PROGRAM)),
                                (self.save_btn, self._save), (self.revert_btn, self._revert)):
             button.on_click(lambda _event, action=action: self._post(lambda: self._guarded(action)))
 
@@ -169,7 +171,8 @@ class ProfilesPanel:
                 self._session.set_move_profile(move, name)
         self._session.profiles.when_idle(lambda: self._guarded(switch))
 
-    def _create(self, scope: str) -> None:
+    def _keep(self, scope: str) -> None:
+        """Save a profile made here under the user's name. A move profile goes to every waypoint."""
         self._flush()
         self._require_idle()
         holder = self._move if scope == MOVE else self._session.program
@@ -177,9 +180,15 @@ class ProfilesPanel:
             return
         text = self.move_name_txt if scope == MOVE else self.program_name_txt
         target = text.value.strip()
-        self._session.profiles.create_profile(holder.profile, target)
+        others = self._session.profiles.save_profile(holder.profile, target, every_waypoint=scope == MOVE)
         text.value = ''
-        self._notify('Profile created', f'{target}: choose it under "{SCOPE_TITLE[scope]} profile"', 'green')
+        lines = [f'✔ {SCOPE_TITLE[scope].capitalize()} profile **{target}** saved.']
+        if scope == MOVE:
+            lines.append('Every waypoint uses it now.')
+            lines += [f'\n- waypoint {number} had **{previous}**' for number, previous in others]
+        lines.append('\n\nNot in a file yet: see **Profiles file** below.')
+        self.result_md.content = ' '.join(lines)
+        self._notify('Profile saved', target, 'green')
 
     def _require_idle(self) -> None:
         if self._session.profiles.busy:
@@ -298,11 +307,11 @@ class ProfilesPanel:
         about = ('For the whole program. Made here: changes apply to it.' if made_here else
                  f'For the whole program. A change makes a new profile; {program.profile} stays as it is.')
         self.program_dd.hint = f'{about} [..]: planners with a composite or solver profile under the name.'
-        self.program_name_txt.visible = self.program_create_btn.visible = made_here
+        self.program_name_txt.visible = self.program_keep_btn.visible = made_here
 
         self.move_dd.visible = move is not None
         if move is None:
-            self.move_name_txt.visible = self.move_create_btn.visible = False
+            self.move_name_txt.visible = self.move_keep_btn.visible = False
             return
         self._name_options(MOVE, self.move_dd, move.profile)
         made_here = is_auto(move.profile)
@@ -315,7 +324,7 @@ class ProfilesPanel:
         else:
             lines.append(f'A change makes a new profile for this waypoint only; {move.profile} stays as it is.')
         self.move_dd.hint = f'{" ".join(lines)} [..]: planners with a move profile under the name.'
-        self.move_name_txt.visible = self.move_create_btn.visible = made_here
+        self.move_name_txt.visible = self.move_keep_btn.visible = made_here
 
     # --- the task folders --------------------------------------------------------
 

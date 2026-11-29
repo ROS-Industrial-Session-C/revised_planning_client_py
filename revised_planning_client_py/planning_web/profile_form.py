@@ -1,186 +1,529 @@
-"""The settings of one profile entry as Viser widgets, built from the message definition.
+"""The controls of one profile type: every option, labelled with its name in the profiles YAML.
 
-Nothing is sent while typing. ``changes()`` collects what differs from what was drawn.
-A ● marks a setting that is written in the profile; the others show what the server uses.
+The controls are built once and then updated in place, so that open folders stay open and a box
+being typed in is not drawn again. A change is reported as soon as it is made. ● marks a setting
+that is written in the profile; the others show what the server uses. A control without effect
+at present is greyed out, and its hint says why.
 """
 
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, FrozenSet, List, Optional, Sequence
 
-from revised_planning_client_py.planning_ui import profile_fields as fields
+from revised_planning_client_py.planning_ui import pair_margins, profile_fields as fields
 from revised_planning_client_py.planning_ui.profile_editor import RESET, EntryView, written
 from revised_planning_client_py.planning_ui.profile_fields import format_value, parse_value
 from revised_planning_client_py.planning_ui.profile_help import FIELD_HELP
+from revised_planning_client_py.planning_ui.profile_options import (
+    CARTESIAN, JOINT, Row, Section, combined_margins, inactive_reason, own_margins, sections, value_at)
 
-NOT_SET = 'not set: '
-ADD_NOTHING = '—'
+NONE = '—'
+MARK = '● '
+DEFAULT_PREFIX = 'default: '  # a dropdown's choice that leaves the setting unwritten
+EVERY_LINK = 'every moving link'  # as second_link: one pair with each link that moves
 PAIR_KEYS = ('first_link', 'second_link')
+COLUMNS = {'collision_constraint_config': 'constraint', 'collision_cost_config': 'cost'}
+
+# on_edit(key, typed, make): ``make(settings, profiles)`` gives {path: value or RESET} when the
+# edit is applied. ``typed``: wait until the typing stops. make None: take the edit back.
+OnEdit = Callable[[object, bool, Optional[Callable]], None]
+
+
+class Surroundings:
+    """What the pair_margins rows and the IK solver list are made from."""
+
+    def __init__(self, moving: Sequence[str] = (), fixed: Sequence[str] = (),
+                 static: Optional[Dict[FrozenSet[str], float]] = None, ik_solvers: Sequence[str] = ()):
+        self.moving = tuple(sorted(moving))
+        self.fixed = tuple(sorted(fixed))
+        self.static = static or {}  # pairs no pose changes -> their distance (m)
+        self.ik_solvers = tuple(ik_solvers)
+
+
+def put(handle, **values) -> None:
+    """Set what differs: every assignment is a message to the browser."""
+    for name, value in values.items():
+        if getattr(handle, name) != value:
+            setattr(handle, name, value)
 
 
 class ProfileForm:
-    def __init__(self, gui, profile_type: str, view: EntryView, links: Sequence[str]):
+    """Draws into the current GUI container."""
+
+    def __init__(self, gui, profile_type: str, view: EntryView, around: Surroundings, on_edit: OnEdit,
+                 pending: Callable[[object], bool], post: Callable[[Callable[[], None]], None]):
+        """``pending(key)``: an edit of that control has not been sent yet. ``post(function)``:
+        run it on the UI thread."""
+        self._post = post
         self._gui = gui
-        self._links = sorted(links)
-        self.message = fields.profile_class(profile_type)
-        self._written = written(view.settings, self.message)
-        self._collectors: List[Callable[[], Optional[tuple]]] = []
-        self._block(self.message, view.effective, view.default, ())
+        self._type = profile_type
+        self._message = fields.profile_class(profile_type)
+        self.around = around
+        self._on_edit = on_edit
+        self._pending = pending
+        self._updaters: List[Callable[[bool], None]] = []
+        self.view = view
+        self._written = written(view.settings, self._message)
+        self._absent = False  # no entry and nothing applies in its place: the boxes stay empty
+        self._kind = CARTESIAN
+        combined = combined_margins(profile_type)
+        layout = sections(profile_type)
+        last_combined = max((i for i, s in enumerate(layout) if any(c.name == s.title for c in combined)),
+                            default=None)
+        for number, section in enumerate(layout):
+            self._section(section)
+            if number == last_combined:
+                self._combined(combined)
+        self.update(view, force=True)
 
-    def changes(self) -> Dict[tuple, Any]:
-        """Path -> new value or RESET. Raises ValueError for text that does not parse."""
-        out = {}
-        for collect in self._collectors:
-            change = collect()
-            if change is not None:
-                out[change[0]] = change[1]
-        return out
-
-    def has_changes(self) -> bool:
-        try:
-            return bool(self.changes())
-        except ValueError:
-            return True
+    def update(self, view: EntryView, force: bool = False, absent: bool = False,
+               kind: str = CARTESIAN) -> None:
+        """``force``: also overwrite what is being typed (another waypoint or name is shown, or a
+        value was refused). ``kind``: of the waypoint's target."""
+        self.view = view
+        self._absent = absent
+        self._kind = kind
+        self._written = written(view.settings, self._message)
+        for updater in self._updaters:
+            updater(force)
 
     # ------------------------------------------------------------------
+    # Layout
+    # ------------------------------------------------------------------
 
-    def _marked(self, path) -> bool:
-        return any(other[:len(path)] == path for other in self._written)
+    def _count(self, title: str) -> int:
+        return sum(1 for path in self._written if path[0] == title)
 
-    def _block(self, message, effective: Dict, default: Dict, prefix: tuple) -> None:
-        for field in fields.describe(message):
-            path = prefix + (field.name,)
-            if field.kind == fields.BLOCK:
-                marked = self._marked(path)
-                with self._gui.add_folder(field.name + (' ●' if marked else ''), expand_by_default=marked):
-                    self._block(field.message, effective.get(field.name) or {}, default.get(field.name) or {}, path)
-                continue
-            value, usual = effective.get(field.name), default.get(field.name)
-            if field.kind == fields.BLOCKS:
-                self._list(field, value or [], path)
-            elif field.kind == fields.PLANNERS:
-                self._planners(field, value or [], path)
-            elif field.kind in (fields.BOOL, fields.ENUM):
-                self._choice(field, value, usual, path)
+    def _section_label(self, title: str) -> str:
+        count = self._count(title)
+        label = f'{title} ({count} set)' if count else title
+        if self._type.startswith('trajopt') and title.startswith((CARTESIAN + '_', JOINT + '_')) \
+                and not title.startswith(self._kind + '_'):
+            label += f' (not used by a {self._kind.capitalize()} waypoint)'
+        return label
+
+    def _section(self, section: Section) -> None:
+        if not section.title:
+            for row in section.rows:
+                self._row(row)
+            return
+        folder = self._gui.add_folder(self._section_label(section.title),
+                                      expand_by_default=self._count(section.title) > 0)
+        with folder:
+            heading = ()
+            for row in section.rows:
+                below = row.path[1:-1]
+                if below and below != heading:
+                    self._gui.add_markdown(f'**{".".join(below)}**')
+                heading = below
+                self._row(row)
+        self._updaters.append(lambda _force: put(folder, label=self._section_label(section.title)))
+
+    def _row(self, row: Row) -> None:
+        kind, path = row.field.kind, row.path
+        if kind == fields.PLANNERS:
+            self._planners(row)
+        elif kind == fields.BLOCKS:
+            config = own_margins(self._type, path)
+            if config is not None:
+                self._pair_editor((config,))
             else:
-                self._text(field, value, usual, path)
+                self._read_only(row)
+        elif kind == fields.BOOL:
+            self._choice(path, ('true', 'false'), fields.BOOL)
+        elif kind == fields.ENUM:
+            self._choice(path, row.field.choices, fields.ENUM)
+        elif path[-1] == 'manipulator_ik_solver':
+            self._choice(path, self.around.ik_solvers, fields.STRING)
+        else:
+            self._text(path, kind)
 
-    def _label(self, name: str, path) -> str:
-        return f'● {name}' if path in self._written else name
+    # ------------------------------------------------------------------
+    # One value
+    # ------------------------------------------------------------------
+
+    def _label(self, path) -> str:
+        return MARK + path[-1] if path in self._written else path[-1]
+
+    def _reason(self, path) -> str:
+        return inactive_reason(self._type, path, self.view.effective)
+
+    def _hint(self, path) -> str:
+        usual = format_value(value_at(self.view.default, path)) or 'not set'
+        parts = [self._reason(path), f'{".".join(path)}.', FIELD_HELP.get(path[-1], ''),
+                 f'Tesseract default: {usual}.']
+        return ' '.join(part for part in parts if part)
+
+    def _reset_or_set(self, path, value) -> Callable:
+        """``value`` None: back to the default."""
+        def make(settings, _profiles):
+            if value is None:
+                return {path: RESET} if path in written(settings, self._message) else {}
+            return {path: value}
+        return make
+
+    def _choice(self, path, choices: Sequence[str], kind: str) -> None:
+        handle = self._gui.add_dropdown(path[-1], (DEFAULT_PREFIX + NONE,) + tuple(choices),
+                                        initial_value=DEFAULT_PREFIX + NONE)
+        key = (self, path)
+
+        @handle.on_update
+        def _(event):
+            if event.client is None:
+                return
+            text = handle.value
+            value = None if text.startswith(DEFAULT_PREFIX) else parse_value(kind, text)
+            self._on_edit(key, False, self._reset_or_set(path, value))
+
+        def update(force):
+            mine = path in self._written
+            shown = format_value(value_at(self.view.effective, path))
+            usual = format_value(value_at(self.view.default if mine else self.view.effective, path))
+            first = DEFAULT_PREFIX + (usual or NONE)
+            options = (first,) + tuple(choices)
+            if mine and shown and shown not in choices:
+                options += (shown,)
+            reason = self._reason(path)
+            put(handle, label=self._label(path), hint=self._hint(path), disabled=bool(reason))
+            if force or not self._pending(key):
+                put(handle, options=options)
+                put(handle, value=shown if mine and shown else first)
+        self._updaters.append(update)
+
+    def _shown(self, path):
+        return None if self._absent else value_at(self.view.effective, path)
+
+    def _text(self, path, kind: str) -> None:
+        handle = self._gui.add_text(path[-1], '')
+        key = (self, path)
+
+        @handle.on_update
+        def _(event):
+            if event.client is None:
+                return
+            text = handle.value.strip()
+            if self._same(kind, text, self._shown(path)):
+                self._on_edit(key, True, None)
+                return
+
+            def make(settings, profiles):
+                if not text:
+                    return self._reset_or_set(path, None)(settings, profiles)
+                try:
+                    return {path: parse_value(kind, text)}
+                except ValueError as error:
+                    raise ValueError(f'{path[-1]}: {error}') from None
+            self._on_edit(key, True, make)
+
+        def update(force):
+            put(handle, label=self._label(path), hint=self._hint(path) + ' Empty: back to the default.',
+                disabled=bool(self._reason(path)))
+            value = self._shown(path)
+            # '0.020' stays as typed while the value is 0.02.
+            if force or not (self._pending(key) or self._same(kind, handle.value, value)):
+                put(handle, value=format_value(value))
+        self._updaters.append(update)
 
     @staticmethod
-    def _hint(name: str, usual) -> str:
-        help_text = FIELD_HELP.get(name, '')
-        shown = format_value(usual) or 'not set'
-        return f'{help_text} Default: {shown}.'.strip()
+    def _same(kind: str, text: str, value) -> bool:
+        if not text.strip():
+            return value is None or value == '' or value == []
+        try:
+            return parse_value(kind, text) == value
+        except ValueError:
+            return False
 
-    def _choice(self, field, value, usual, path) -> None:
-        unset = NOT_SET + (format_value(value) or '—')
-        choices = list(field.choices) if field.kind == fields.ENUM else ['true', 'false']
-        initial = format_value(value) if path in self._written else unset
-        handle = self._gui.add_dropdown(self._label(field.name, path), [unset] + choices,
-                                        initial_value=initial, hint=self._hint(field.name, usual))
+    # ------------------------------------------------------------------
+    # Lists
+    # ------------------------------------------------------------------
 
-        def collect():
-            if handle.value == initial:
-                return None
-            if handle.value == unset:
-                return path, RESET
-            return path, parse_value(field.kind, handle.value)
-        self._collectors.append(collect)
+    def _redrawn(self, signature: Callable[[], Any], build: Callable[[], Callable[[], None]]) -> None:
+        """Controls whose number follows the values: ``build()`` draws them and returns what
+        updates them; they are built again when ``signature()`` changes."""
+        box = self._gui.add_folder(None)
+        state: Dict[str, Any] = {'signature': None, 'children': [], 'update': None}
 
-    def _text(self, field, value, usual, path) -> None:
-        initial = format_value(value)
-        handle = self._gui.add_text(self._label(field.name, path), initial,
-                                    hint=self._hint(field.name, usual) + ' Empty the field to go back to it.')
+        def update(force):
+            now = signature()
+            if force or state['update'] is None or now != state['signature']:
+                for child in state['children']:
+                    child.remove()
+                state['signature'], state['children'] = now, []
+                with box:
+                    state['update'] = build(state['children'].append)
+            state['update']()
+        self._updaters.append(update)
 
-        def collect():
-            text = handle.value.strip()
-            if text == initial:
-                return None
-            if not text:
-                return path, RESET
-            try:
-                return path, parse_value(field.kind, text)
-            except ValueError as error:
-                raise ValueError(f'{field.name}: {error}') from None
-        self._collectors.append(collect)
+    def _read_only(self, row: Row) -> None:
+        handle = self._gui.add_markdown('')
+        path = row.path
 
-    def _list(self, field, items: List[Dict], path) -> None:
-        keys = [f.name for f in fields.describe(field.message)]
-        numbers = [k for k in keys if k not in PAIR_KEYS]
-        pairs = tuple(keys[:2]) == PAIR_KEYS and len(numbers) == 1 and numbers[0] != 'reason'
-        title = f'{self._label(field.name, path)} ({len(items)})'
-        with self._gui.add_folder(title, expand_by_default=False):
-            if not pairs:
-                text = '\n'.join(f'- {item}' for item in items) or '*none*'
-                self._gui.add_markdown(f'{text}\n\n*Edit this list in the YAML file.*')
+        def update(_force):
+            items = value_at(self.view.effective, path) or []
+            if path[-1] == 'pair_margins':  # edited in the table below, with the other config's
+                count = f'{len(items)} pair{"s" if len(items) != 1 else ""}' if items else 'none'
+                handle.content = f'{self._label(path)}: {count} <small>(table below)</small>'
                 return
-            value_key = numbers[0]
-            rows = []
+            lines = [f'{self._label(path)}: ' + ('' if items else 'none')]
             for item in items:
-                initial = format_value(item.get(value_key))
-                handle = self._gui.add_text(f'{item.get("first_link")} – {item.get("second_link")}', initial,
-                                            hint=f'{value_key}. Empty the field to remove the pair.')
-                rows.append((item, handle, initial))
-            self._gui.add_markdown(f'**Add a pair** (fill in the {value_key}):')
-            links = self._links or [ADD_NOTHING]
-            first = self._gui.add_dropdown('first link', links)
-            second = self._gui.add_dropdown('second link', links)
-            new_value = self._gui.add_text(value_key, '')
+                if all(k in item for k in PAIR_KEYS):
+                    rest = ', '.join(format_value(v) for k, v in item.items() if k not in PAIR_KEYS)
+                    lines.append(f'- {item["first_link"]} – {item["second_link"]}: {rest}')
+                else:
+                    lines.append('- ' + ', '.join(f'{k}: {format_value(v)}' for k, v in item.items()))
+            handle.content = '\n'.join(lines) + '\n\n<small>Edit in the YAML.</small>'
+        self._updaters.append(update)
 
-        def collect():
-            if all(h.value.strip() == initial for _, h, initial in rows) and not new_value.value.strip():
-                return None
-            out = []
-            for item, handle, _ in rows:
-                if handle.value.strip():
-                    out.append({**item, value_key: parse_value(fields.FLOAT, handle.value)})
-            if new_value.value.strip():
-                if first.value == second.value:
-                    raise ValueError(f'{field.name}: choose two different links')
-                pair = {'first_link': first.value, 'second_link': second.value}
-                out = [row for row in out if {row['first_link'], row['second_link']} != set(pair.values())]
-                out.append({**pair, value_key: parse_value(fields.FLOAT, new_value.value)})
-            return path, out if out else RESET
-        self._collectors.append(collect)
+    def _planners(self, row: Row) -> None:
+        """OMPL runs one thread per entry. Each entry keeps its parameters while its type stays."""
+        path = row.path
+        kinds = [f.name for f in fields.describe(row.field.message)]
+        key = (self, path)
 
-    def _planners(self, field, items: List[Dict], path) -> None:
-        """OMPL runs one thread per entry of this list."""
-        types = {f.name: f.message for f in fields.describe(field.message)}
-        with self._gui.add_folder(f'{self._label(field.name, path)} ({len(items)}, one thread each)',
-                                  expand_by_default=True):
-            rows = []
-            for number, item in enumerate(items, 1):
-                kind, parameters = next(iter(item.items()))
-                parameters = parameters or {}
-                with self._gui.add_folder(f'{number}. {kind}', expand_by_default=False):
-                    remove = self._gui.add_checkbox('remove', False)
-                    inputs = []
-                    for parameter in fields.describe(types[kind]):
-                        initial = format_value(parameters.get(parameter.name))
-                        inputs.append((parameter, self._gui.add_text(parameter.name, initial), initial))
-                rows.append((kind, parameters, remove, inputs))
-            add = self._gui.add_dropdown('Add planner', [ADD_NOTHING] + list(types))
+        def current() -> list:
+            return [next(iter(entry.items())) for entry in value_at(self.view.effective, path) or []]
 
-        def collect():
-            untouched = add.value == ADD_NOTHING and all(
-                not remove.value and all(h.value.strip() == initial for _, h, initial in inputs)
-                for _, _, remove, inputs in rows)
-            if untouched:
-                return None
-            out = []
-            for kind, parameters, remove, inputs in rows:
-                if remove.value:
+        def build(keep):
+            gui = self._gui
+            head = gui.add_markdown('')
+            keep(head)
+            handles = [gui.add_dropdown(f'planner {number}', [NONE] + kinds, initial_value=kind,
+                                        hint=f'{NONE} removes it. Parameters: edit the YAML.')
+                       for number, (kind, _) in enumerate(current(), 1)]
+            handles.append(gui.add_dropdown('add planner', [NONE] + kinds, initial_value=NONE,
+                                            hint='One thread per planner.'))
+            note = gui.add_markdown('')
+            for handle in handles + [note]:
+                keep(handle)
+            back = None
+            if path in self._written:
+                back = gui.add_button('planners: default', color='gray')
+                keep(back)
+
+            def edit(event):
+                if event.client is None:
+                    return
+                before, chosen = current(), []
+                for index, handle in enumerate(handles):
+                    if handle.value == NONE:
+                        continue
+                    old = before[index] if index < len(before) else None
+                    chosen.append({handle.value: (old[1] or {}) if old and old[0] == handle.value else {}})
+                self._on_edit(key, False, lambda _s, _p: {path: chosen or RESET})
+            for handle in handles:
+                handle.on_update(edit)
+            if back is not None:
+                back.on_click(lambda _event: self._on_edit(key, False, self._reset_or_set(path, None)))
+
+            def update():
+                now = current()
+                head.content = self._label(path)
+                if not self._pending(key):
+                    for handle, (kind, _) in zip(handles, now):
+                        put(handle, value=kind)
+                lines = [f'- {kind}: ' + ', '.join(f'{k}: {format_value(v)}' for k, v in values.items())
+                         for kind, values in now if values]
+                solver = value_at(self.view.effective, path[:-1]) or {}
+                if solver.get('optimize') and all(kind == 'rrt_connect' for kind, _ in now):
+                    lines.append('\n⚠ rrt_connect is not an optimizing planner: **optimize** changes nothing '
+                                 'here. An optimizing one is, for example, rrt_star.')
+                note.content = '\n'.join(lines)
+            return update
+
+        self._redrawn(lambda: (len(current()), path in self._written), build)
+
+    # --- pair_margins ----------------------------------------------------------
+
+    def _pair_table(self, configs) -> list:
+        return pair_margins.table(self.view.settings, configs, self.around.moving)
+
+    def _combined(self, configs) -> None:
+        def label() -> str:
+            count = len(self._pair_table(configs))
+            return f'pair_margins ({count} pair{"s" if count != 1 else ""})' if count else 'pair_margins'
+        folder = self._gui.add_folder(label(), expand_by_default=bool(self._pair_table(configs)))
+        with folder:
+            self._pair_editor(configs, titled=False)
+        self._updaters.append(lambda _force: put(folder, label=label()))
+
+    def _config_off(self, config) -> str:
+        """Why margins of ``config`` have no effect; '' when they have one."""
+        return self._reason(config.prefix + ('pair_margins',))
+
+    def _pair_editor(self, configs, titled: bool = True) -> None:
+        """The pairs as a table, and below it one pair to set or remove: choose the two links, and
+        the boxes show the margins the pair has."""
+        gui = self._gui
+        title = gui.add_markdown('') if titled else None
+        table_md = gui.add_markdown('')
+        first_dd = gui.add_dropdown('first_link', [NONE], hint='Choose two links to add, change or remove '
+                                    'their pair. Type to search.')
+        second_dd = gui.add_dropdown('second_link', [NONE], hint=f'{EVERY_LINK}: a pair of first_link with '
+                                     'each link that moves.')
+        boxes = {}
+        for number, config in enumerate(configs):
+            column = COLUMNS.get(config.name, 'margin')
+            follows = (f' Filled with the {COLUMNS[configs[0].name]} margin + {config.extra:g}, until you type '
+                       'here. Empty: no pair in this config.') if number else ''
+            label = f'{column} margin' if len(configs) > 1 else column
+            boxes[config.name] = gui.add_text(label, '', hint=f'{config.name}: margin (m).{follows}')
+        note = gui.add_markdown('')
+        set_btn = gui.add_button('Set pair margin', disabled=True)
+        remove_btn = gui.add_button('Remove pair', color='gray', disabled=True)
+        key = (self, 'pairs', configs[0].prefix)
+        state = {'filled': None, 'follow': True}
+
+        def seconds(first: str, second: str, to_set: bool) -> list:
+            if first == NONE or second in (NONE, first):
+                return []
+            if second != EVERY_LINK:
+                return [second]
+            # A new pair that no pose moves apart could never be met, or never matters.
+            return [link for link in self.around.moving
+                    if link != first and not (to_set and frozenset((first, link)) in self.around.static)]
+
+        def typed() -> dict:
+            """The margins in the boxes, of the configs that are on. ValueError for other text."""
+            out = {}
+            for config in configs:
+                if self._config_off(config):
                     continue
-                new = dict(parameters)
-                for parameter, handle, initial in inputs:
-                    text = handle.value.strip()
-                    if text != initial:
-                        if text:
-                            new[parameter.name] = parse_value(parameter.kind, text)
-                        else:
-                            new.pop(parameter.name, None)
-                out.append({kind: new})
-            if add.value != ADD_NOTHING:
-                out.append({add.value: {}})
-            return path, out if out else RESET
-        self._collectors.append(collect)
+                text = boxes[config.name].value.strip()
+                try:
+                    out[config.name] = float(text) if text else None
+                except ValueError:
+                    raise ValueError(f'pair_margins: {text!r} is not a number') from None
+            return out
+
+        def change(targets: list, margins: dict) -> Callable:
+            first, effective = first_dd.value, self.view.effective
+
+            def make(settings, _profiles):
+                return pair_margins.changes(settings, effective, configs, first, targets, margins, RESET)
+            return make
+
+        def would_change(targets: list, margins: dict) -> bool:
+            return bool(targets and change(targets, margins)(self.view.settings, None))
+
+        def show(force: bool = False) -> None:
+            around = self.around
+            written_pairs = self._pair_table(configs)
+            links = list(around.fixed) + list(around.moving)
+            links += sorted({link for a, b, _ in written_pairs for link in (a, b)} - set(links))
+            put(first_dd, options=(NONE,) + tuple(links))
+            first = first_dd.value
+            put(second_dd, options=(NONE, EVERY_LINK) + tuple(link for link in links if link != first),
+                disabled=first == NONE)
+            targets = seconds(first, second_dd.value, to_set=False)
+            now = pair_margins.margins_of(self.view.settings, configs, first, targets) if targets else {}
+            filled = (first, second_dd.value, tuple(now.get(c.name) for c in configs))
+            if force or filled != state['filled']:
+                state['filled'] = filled
+                base = now.get(configs[0].name)
+                for config in configs:
+                    value = now.get(config.name)
+                    put(boxes[config.name], value='' if value is None else f'{value:g}')
+                # The other boxes follow the first one only where they did so far.
+                state['follow'] = all(
+                    now.get(c.name) is None if base is None else
+                    now.get(c.name) is not None and abs(now[c.name] - base - c.extra) < 1e-9
+                    for c in configs[1:])
+            for config in configs:
+                put(boxes[config.name], disabled=not targets or bool(self._config_off(config)))
+            buttons()
+            note.content = about(first, second_dd.value)
+
+        def buttons() -> None:
+            first, second = first_dd.value, second_dd.value
+            try:
+                margins = typed()
+                useful = any(v is not None for v in margins.values()) and \
+                    would_change(seconds(first, second, to_set=True), margins)
+            except ValueError:
+                useful = True  # pressing says what is wrong
+            put(set_btn, disabled=not useful)
+            everything = {config.name: None for config in configs}
+            put(remove_btn, disabled=not would_change(seconds(first, second, to_set=False), everything))
+
+        def about(first: str, second: str) -> str:
+            lines = [f'{reason} Its margin stays as it is.' for reason in
+                     (self._config_off(c) for c in configs) if reason]
+            if first != NONE and second == EVERY_LINK:
+                left_out = sorted(set(seconds(first, second, False)) - set(seconds(first, second, True)))
+                lines.append(f'{len(seconds(first, second, True))} pairs.' + (
+                    f' Left out, as far apart in every pose: {", ".join(left_out)}.' if left_out else ''))
+            distance = self.around.static.get(frozenset((first, second)))
+            if distance is not None:
+                lines.append(f'⚠ {first} – {second} are {distance:.4f} m apart in every pose: a larger margin '
+                             'cannot be met.')
+            return f'<small>{" ".join(lines)}</small>' if lines else ''
+
+        def update(force: bool) -> None:
+            if title is not None:
+                title.content = self._label(configs[0].prefix + ('pair_margins',))
+            table_md.content = self._table_text(configs)
+            show(force)
+        self._updaters.append(update)
+
+        def on_user(handle, action) -> None:
+            @handle.on_update
+            def _(event):
+                if event.client is not None:
+                    self._post(action)
+
+        on_user(first_dd, show)
+        on_user(second_dd, show)
+
+        def edited_first() -> None:
+            if state['follow']:
+                text = boxes[configs[0].name].value.strip()
+                for config in configs[1:]:
+                    try:
+                        put(boxes[config.name], value=f'{round(float(text) + config.extra, 9):g}')
+                    except ValueError:
+                        put(boxes[config.name], value='')
+            buttons()
+
+        def edited_other() -> None:
+            state['follow'] = False
+            buttons()
+
+        for number, config in enumerate(configs):
+            on_user(boxes[config.name], edited_other if number else edited_first)
+
+        def press_set() -> None:
+            targets = seconds(first_dd.value, second_dd.value, to_set=True)
+            try:
+                margins = typed()
+            except ValueError as error:
+                message = str(error)
+
+                def refuse(_settings, _profiles):
+                    raise ValueError(message)
+                self._on_edit(key, False, refuse)
+                return
+            if targets:
+                self._on_edit(key, False, change(targets, margins))
+
+        def press_remove() -> None:
+            targets = seconds(first_dd.value, second_dd.value, to_set=False)
+            if targets:
+                self._on_edit(key, False, change(targets, {config.name: None for config in configs}))
+
+        set_btn.on_click(lambda _event: self._post(press_set))
+        remove_btn.on_click(lambda _event: self._post(press_remove))
+
+    def _table_text(self, configs) -> str:
+        """The pairs as markdown tables, one per first link."""
+        rows = self._pair_table(configs)
+        if not rows:
+            return 'No pairs.'
+        heads = [COLUMNS.get(c.name, 'margin') + (' (off)' if self._config_off(c) else ' (m)') for c in configs]
+        out = []
+        for first in dict.fromkeys(a for a, _, _ in rows):
+            out.append(f'| {first} – | ' + ' | '.join(heads) + ' |')
+            out.append('|:--|' + '--:|' * len(configs))
+            for a, second, margins in rows:
+                if a == first:
+                    cells = [f'{margins[c.name]:g}' if c.name in margins else NONE for c in configs]
+                    out.append(f'| {second} | ' + ' | '.join(cells) + ' |')
+            out.append('')
+        return '\n'.join(out)

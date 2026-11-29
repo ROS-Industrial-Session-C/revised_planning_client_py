@@ -36,31 +36,36 @@ SCENE = """| In the 3D view | Meaning |
 Drag with the mouse to turn the view, right-drag to move it, scroll to zoom. **Reset camera** brings
 back the starting viewpoint."""
 
-PIPELINES = """A **pipeline** is the chain of steps that turns waypoints into a timed trajectory.
-Most end with a collision check, so you get a checked trajectory or an error.
+PROFILES = """A **profile** is a named set of planner settings. Each waypoint (move) and the program have a
+profile name, and every task of the pipeline looks up those two names.
 
-| Pipeline | Use it when | Watch out |
-|---|---|---|
-| `TrajOptPipeline` | The way is fairly clear and you want a smooth, repeatable motion | Only improves a first straight guess: it can fail to get round obstacles |
-| `FreespacePipeline` | You need a way round obstacles, then smoothing (the general-purpose choice) | The path search is random |
-| `OMPLPipeline` | You want to see the path search alone | Random, not smoothed: expect detours |
-| `CartesianPipeline` | Tool paths and straight-line moves | |
-| `Descartes…` | The exact poses matter, not the motion between them | `NPC` types skip the collision check |
+- **Move profile:** found by the **waypoint's** profile name.
+- **Composite, solver, MinLengthTask and contact check profiles:** found by the **program's** name.
+- A name with no entry gets Tesseract's built-in defaults, **not** your `DEFAULT` entry.
+- OMPL keeps its collision settings in its move profile, TrajOpt in its composite profile.
 
-`…Ifopt…` types use another version of TrajOpt with its own settings. *What the chosen pipeline does
-here*, under a selected waypoint, says what it does with Cartesian waypoints."""
+The **Profiles** tab follows the pipeline: one folder per task, in the order the tasks run, with
+the move profile first and then the program profile. **(14 set)** in a folder's title: the chosen
+names set 14 options there; the rest are Tesseract defaults.
 
-PROFILES = """A **profile** is a named set of planner settings. Waypoints and the program each carry a
-profile name.
+1. Choose a waypoint, its **move profile** and the **program profile**.
+2. Change a value in a task's folder. It applies at once. If the server refuses it, nothing changes.
+3. `DEFAULT` and named profiles stay as they are: your change goes to a new name (`CUSTOM_1`, …).
+   A move profile change is for the chosen waypoint only.
+4. To use the settings again, type a name and press **Create move profile** or **Create program
+   profile**. Then choose it for another waypoint or program.
+5. **Plan** again and compare the plans.
 
-- Settings about **one waypoint** are found by the **waypoint's** name.
-- **Collision, smoothing, optimiser and final check** are found by the **program's** name. Changing
-  a waypoint's profile does not change these.
-- A name with no settings gets Tesseract's built-in defaults, **not** your `DEFAULT` entry.
+Every option is shown. `●` marks one written in the profile; the others show what the server uses.
+To unset one, choose **default:** in its list, or empty its box. A greyed option has no effect now;
+hover over it to see why.
 
-To tune: open the **Profiles** tab, choose a waypoint and a group of settings, change values,
-**Apply changes**, then **Plan** again and compare the two plans. Edits are lost when the page's
-program restarts unless you **Save profiles**."""
+**pair_margins** is a table of link pairs. To add or change a pair, choose **first_link** and
+**second_link** (its margins appear), type the margins and press **Set pair margin**. **Remove
+pair** takes it out. `every moving link` as second_link does this for one obstacle and all of the arm.
+
+Edits are lost when the page restarts unless you **Save profiles**; then **save the program** too,
+which holds the profile names."""
 
 FAILURES = """| You see | Likely cause | Try |
 |---|---|---|
@@ -68,7 +73,7 @@ FAILURES = """| You see | Likely cause | Try |
 | `DiscreteContactCheckTask: Contact(s) found` | The finished path touches something; the message names the two parts | Move the waypoint, raise the collision margin in the profile, or change pipeline. With OMPL, plan again |
 | *No IK solution* | The pose is out of reach | Move the waypoint closer |
 | *Every IK solution collides* | The tool pose puts the arm into something | Move or turn the waypoint |
-| *undefined profile(s)* | A waypoint names a profile the file does not have | Pick another profile, or create it in the Profiles tab |
+| *undefined profile(s)* | A waypoint names a profile the file does not have | Pick another profile, or create a profile with that name in the Profiles tab |
 | *no joint state yet* | The robot (or mock) is not publishing | Start it |"""
 
 WORDS = """| Word | Meaning |
@@ -84,7 +89,6 @@ WORDS = """| Word | Meaning |
 SECTIONS: Tuple[Tuple[str, str, bool], ...] = (
     ('Your first plan', FIRST_PLAN, True),
     ('What you see in 3D', SCENE, False),
-    ('Which pipeline?', PIPELINES, False),
     ('Profiles in short', PROFILES, False),
     ('When planning fails', FAILURES, False),
     ('Words used here', WORDS, False),

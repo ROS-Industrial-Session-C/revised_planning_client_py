@@ -12,12 +12,13 @@ from typing import Callable, Dict
 
 from revised_planning_client_py.planning_ui.model import Pose
 from revised_planning_client_py.planning_ui.session import Session
-from revised_planning_client_py.planning_web.guide_panel import show_guide
+from revised_planning_client_py.planning_web.guide_panel import GuidePanel
 from revised_planning_client_py.planning_web.markers import ViserWaypoints
 from revised_planning_client_py.planning_web.plan_panel import PlanPanel
 from revised_planning_client_py.planning_web.profiles_panel import ProfilesPanel
 from revised_planning_client_py.planning_web.program_tab import ProgramTab
 from revised_planning_client_py.planning_web.scene import MeshLibrary, RobotLayer, ViserGhosts
+from revised_planning_client_py.planning_web.style import STYLE
 
 SCENE_PERIOD = 0.25   # s between updates of the live robot
 NOTICE_SECONDS = 8.0
@@ -31,6 +32,7 @@ class WebApp:
         self.scene = RobotLayer(server, '/scene', self.library)
         self.link_poses: Dict[str, Pose] = {}
         self._scene_environment = None
+        self.geometry_links: set = set()  # links with something to draw (and to collide with)
         self._scene_busy = False
         self._last_scene = 0.0
         self.ghosts = ViserGhosts(server, self.library)
@@ -49,10 +51,11 @@ class WebApp:
     def _build(self) -> None:
         server, gui, s = self.server, self.server.gui, self.session
         gui.configure_theme(control_width='large')
+        gui.add_html(STYLE)
         self.status_md = gui.add_markdown('connecting…')
         self.camera_btn = gui.add_button('Reset camera', color='gray', hint='Turns your view back to the '
                                          'starting viewpoint. It changes nothing else.')
-        show_guide(server)
+        self.guide = GuidePanel(server, s.program.pipeline)
         # Above the tabs: always at the same place, however long a program gets.
         with gui.add_folder('Plan and preview'):
             self.plan_panel = PlanPanel(server, s, self.post, self._guarded, self._notify, self.link_poses.get,
@@ -62,7 +65,7 @@ class WebApp:
             self.program_tab = ProgramTab(server, s, self.post, self._guarded, self._notify)
         with tabs.add_tab('Profiles'):
             self.profiles = ProfilesPanel(server, s, self.post, self._guarded, self._notify,
-                                          lambda: list(self.link_poses))
+                                          lambda: self.geometry_links)
         self.waypoint_info = self.program_tab.waypoint_info
 
         @self.camera_btn.on_click
@@ -72,7 +75,7 @@ class WebApp:
 
     def _why_not_plan(self) -> str:
         if self.profiles.has_pending():
-            return 'The Profiles tab has changes that are not applied: apply or discard them first.'
+            return 'A profile change is still being applied: press Plan again.'
         return ''
 
     def _aim(self, client) -> None:
@@ -109,6 +112,7 @@ class WebApp:
             self._last_scene = now
             self._update_scene()
         self.plan_panel.tick(now)
+        self.profiles.tick(now)
 
     # ------------------------------------------------------------------
     # Live scene: every link of the environment at the robot's current joints
@@ -133,7 +137,9 @@ class WebApp:
                     return
                 self._status('drawing the 3D scene: the page answers again in a few seconds…')
                 self.scene.set_visuals(result)
+                self.geometry_links = {visual.link_name for visual in result}
                 self._status(self.session.status)
+                self.profiles.refresh()
             s.kinematics.visuals([], lambda result, error: self.post(lambda: visuals(result, error)))
             return
         self._scene_busy = True
@@ -157,6 +163,7 @@ class WebApp:
 
     def refresh(self, event: str) -> None:
         tab = self.program_tab
+        self.guide.show(self.session.program.pipeline)
         if event == 'status':
             self._status(self.session.status)
         elif event in ('environment', 'joints', 'program'):
@@ -173,6 +180,7 @@ class WebApp:
             self.profiles.refresh()
         elif event == 'profiles':
             tab.refresh_settings()
+            tab.refresh_list()
             tab.refresh_selected()
             self.profiles.refresh()
         elif event == 'planning':

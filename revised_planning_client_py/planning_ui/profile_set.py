@@ -88,18 +88,41 @@ class ProfileSet:
         if namespace in self.spec and not self.spec[namespace]:
             del self.spec[namespace]
 
-    def copy_name(self, source: str, target: str) -> int:
-        """Give ``target`` copies of every entry of ``source``. Returns how many."""
-        if not target or target != target.strip() or ' ' in target:
+    def entries_of(self, name: str) -> List[tuple]:
+        """``(task, profile type)`` of every entry under ``name``."""
+        return [(task, kind) for task, names in self.spec.items() for kind in ((names or {}).get(name) or {})]
+
+    def copy_types(self, source: str, target: str, wanted) -> None:
+        """Copy the entries of ``source`` whose profile type ``wanted`` accepts to ``target``."""
+        for task, kind in self.entries_of(source):
+            if wanted(kind):
+                names = self.spec[task]
+                if names.get(target) is None:
+                    names[target] = {}
+                names[target][kind] = unshared(names[source][kind])
+
+    def define(self, task: str, name: str, profile_type: str) -> None:
+        """An entry without settings, so that the program may name ``name``."""
+        names = self.spec.setdefault(task, {})
+        if names.get(name) is None:
+            names[name] = {}
+        names[name].setdefault(profile_type, {})
+
+    def remove_name(self, name: str) -> None:
+        for task, kind in self.entries_of(name):
+            self._remove(task, name, kind)
+
+    def rename_name(self, source: str, target: str) -> None:
+        self.check_new_name(target)
+        for names in self.spec.values():
+            if names and source in names:
+                names[target] = names.pop(source)
+
+    def check_new_name(self, name: str) -> None:
+        if not name or name != name.strip() or ' ' in name:
             raise ValueError('a profile name needs at least one character and no spaces')
-        if target in self.names():
-            raise ValueError(f'the profile name {target!r} is taken')
-        copied = 0
-        for entries in self.spec.values():
-            if entries and source in entries:
-                entries[target] = unshared(entries[source])
-                copied += len(entries[source] or {})
-        return copied
+        if name in self.names():
+            raise ValueError(f'the profile name {name!r} is taken')
 
     def revert(self) -> None:
         self.spec = unshared(self._original)

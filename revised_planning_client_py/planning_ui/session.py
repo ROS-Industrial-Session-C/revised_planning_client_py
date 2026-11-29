@@ -28,6 +28,7 @@ from revised_planning_client_py.planning_ui.ros.waypoint_markers import Waypoint
 from revised_planning_client_py.profiles import check_profile_names, profile_dictionary
 
 CONTACT_DISTANCE = 0.05  # m: report pairs closer than this
+STATIC_DISTANCE = 0.2    # m: look this far for pairs that no pose moves apart (margins matter there)
 DRAG_PERIOD = 0.1        # s between looks for a dragged pose to preview
 FK_TIMEOUT = 20.0        # s to wait for the tool poses of a plan
 JOINTS_PERIOD = 0.1      # s between readings of the joint states
@@ -85,6 +86,7 @@ class Session:
         self.shown_plan: Optional[PlanRecord] = None
         self.profiles = ProfileWorkspace(lambda: self.program, self.kinematics.resolve_profiles, post,
                                          self._profiles_changed)
+        self._profile_names_seen: Tuple[str, ...] = ()
         self._revision = 0                                   # of the program and its settings
         self._program_revision = 0                           # of the waypoints and program settings
         self._saved_revision = 0                             # ... when last saved or opened
@@ -99,6 +101,7 @@ class Session:
         self._previews: Dict[int, Tuple[float, ...]] = {}   # move -> joint pose shown (reference)
         self._joint_tcp: Dict[int, Pose] = {}               # joint moves -> FK pose for the marker
         self._static_pairs = frozenset()
+        self.static_contacts: Dict[frozenset, float] = {}    # those pairs -> their distance (m)
         self._request = 0                                    # newest preview request
         self._pending_drag = None
         self._dragging = False
@@ -197,16 +200,28 @@ class Session:
 
         def ik_reply(ik, error):
             if not error:
-                self._static_pairs = self._static_pairs | ik_choice.static_pairs(ik.solutions)
+                self._learn_static(ik.solutions)
                 self._refresh_preview()
 
         def fk_reply(fk, error):
             if not error:
                 self.kinematics.ik(group.name, fk.tcp_pose,
                                    lambda ik, e: self._post(lambda: ik_reply(ik, e)),
-                                   contact_distance=CONTACT_DISTANCE)
+                                   contact_distance=STATIC_DISTANCE)
         self.kinematics.fk(group.name, group.joint_names, start,
                            lambda fk, e: self._post(lambda: fk_reply(fk, e)), check_collision=False)
+
+    def _learn_static(self, solutions) -> None:
+        pairs = ik_choice.static_pairs(solutions)
+        new = pairs - self._static_pairs
+        if not new:
+            return
+        self._static_pairs = self._static_pairs | new
+        for solution in solutions:
+            for contact in solution.contacts:
+                if contact.pair in new:
+                    self.static_contacts[contact.pair] = contact.distance
+        self._listener('profiles')  # pair_margins rows and margin warnings use them
 
     # ------------------------------------------------------------------
     # Joint states
@@ -235,6 +250,7 @@ class Session:
     # ------------------------------------------------------------------
 
     def _changed(self, selected: Optional[int], keep_before: Optional[int] = 0) -> None:
+        self._profile_names_seen = (self.program.profile,) + tuple(m.profile for m in self.program.moves)
         """After any change. Previews are stored by move number and depend on the solver, the
         pipeline and the moves before them: those of moves ``keep_before`` and later are dropped
         (0: all, None: none)."""
@@ -252,6 +268,10 @@ class Session:
         self.history.outdate_all()
 
     def _profiles_changed(self) -> None:
+        names = (self.program.profile,) + tuple(move.profile for move in self.program.moves)
+        if names != self._profile_names_seen:
+            self._program_revision += 1  # an edit gave a waypoint a new profile name
+            self._profile_names_seen = names
         self._outdate_plans()  # the plan shown stays: it is what the settings are tuned against
         self._listener('profiles')
         self._listener('plan')
@@ -348,6 +368,12 @@ class Session:
             move.__post_init__()
         # A new target changes the previews of the moves after it (their reference).
         self._changed(self.selected, keep_before=self.selected if target_edit else None)
+
+    def set_move_profile(self, move: Move, name: str) -> None:
+        """Give the waypoint ``move``, selected or not, the move profile ``name``."""
+        if any(other is move for other in self.program.moves):
+            move.profile = name
+            self._changed(self.selected, keep_before=None)
 
     def set_setting(self, **changes) -> None:
         """Program settings: pipeline, ik_solver, profiles_file, profile."""
@@ -523,7 +549,7 @@ class Session:
             self._listener('preview')
             return
         if any(s.redundant for s in ik.solutions):  # a full answer: too few poses could hide a real contact
-            self._static_pairs = self._static_pairs | ik_choice.static_pairs(ik.solutions)
+            self._learn_static(ik.solutions)
         configs = ik_choice.configurations(ik.solutions, reference, self._static_pairs)
         free = sum(1 for c in configs if c.free_members)
         preview = Preview(index, 'cartesian', ik.joint_names, ik.solutions, configs)

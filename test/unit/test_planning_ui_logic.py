@@ -3,14 +3,18 @@ the plan history and editing profiles. The server is faked; its real behaviour f
 pinned by test_profile_resolver in tesseract_planning_kinematics."""
 import math
 
-from revised_planning_client_py.planning_ui import planner_help, profile_fields
+from revised_planning_client_py.planning_ui import pair_margins, planner_help, profile_fields
 from revised_planning_client_py.planning_ui.ik_choice import Contact, Solution, configurations, static_pairs
+from revised_planning_client_py.planning_ui.pair_margins import MarginConfig
 from revised_planning_client_py.planning_ui.model import CartesianTarget, JointTarget, Move, Pose, Program
 from revised_planning_client_py.planning_ui.plan_history import PlanInput, input_changes
 from revised_planning_client_py.planning_ui.plan_match import match
 from revised_planning_client_py.planning_ui.profile_editor import RESET, ProfileEditor
-from revised_planning_client_py.planning_ui.profile_groups import groups_for
+from revised_planning_client_py.planning_ui.profile_groups import MOVE, PROGRAM, Group, groups_for
+from revised_planning_client_py.planning_ui.profile_options import inactive_reason, sections
 from revised_planning_client_py.planning_ui.profile_set import ProfileSet
+from revised_planning_client_py.planning_ui.profile_workspace import (
+    SPLINE_MOVE, SPLINE_TASK, ProfileWorkspace, speed_overrides)
 from revised_planning_client_py.planning_web.playback import Playback
 
 DOWN = Pose((-0.2, 0.7, 0.35), (0.0, 1.0, 0.0, 0.0))
@@ -82,6 +86,7 @@ def test_a_plan_keeps_what_was_sent_even_when_it_changes_later():
 
 CHECK = ('DiscreteContactCheckTask', 'DEFAULT', 'contact_check')
 LENGTH = ('collision_check_config', 'longest_valid_segment_length')
+OMPL_MOVE = Group('OMPLMotionPlannerTask', 'ompl_real_vector_move', MOVE)
 
 
 def contact_check_server(profile_type, settings, done):
@@ -119,7 +124,200 @@ def test_a_reset_goes_back_to_the_default():
     assert not profiles.has_entry(*CHECK) and not profiles.dirty
 
 
+def test_a_reset_unsets_only_that_option():
+    def server(profile_type, settings, done):
+        usual = {'planning_time': 5.0, 'max_solutions': 10}
+        done([{'solver_config': {**usual, **(one.get('solver_config') or {})}} for one in settings], None)
+    key = ('OMPLMotionPlannerTask', 'X', 'ompl_real_vector_move')
+    profiles = ProfileSet()
+    profiles.set_entry(*key, {'solver_config': {'planning_time': 5.0, 'max_solutions': 20}})
+    ProfileEditor(server).apply(profiles, *key, {('solver_config', 'max_solutions'): RESET}, lambda *_: None)
+    assert profiles.entry(*key) == {'solver_config': {'planning_time': 5.0}}  # 5.0 is the default too
+
+
 def test_a_rejected_value_changes_nothing():
     profiles = ProfileSet()
     report, error = apply(profiles, {LENGTH: -1.0})
     assert report is None and 'positive' in error and not profiles.dirty
+
+
+# --- the Profiles tab ----------------------------------------------------------------------
+
+
+def all_options(message, prefix=()):
+    for f in profile_fields.describe(message):
+        if f.kind == profile_fields.BLOCK:
+            yield from all_options(f.message, prefix + (f.name,))
+        else:
+            yield prefix + (f.name,)
+
+
+def test_every_option_of_every_profile_is_shown_once():
+    for name in planner_help.PIPELINE_NAMES:
+        for group in groups_for(name):
+            shown = [row.path for section in sections(group.profile_type) for row in section.rows]
+            message = profile_fields.profile_class(group.profile_type)
+            assert sorted(shown) == sorted(all_options(message)), group.profile_type
+
+
+def test_an_option_without_effect_says_which_switch_is_off():
+    effective = {'collision_cost_config': {'enabled': False}, 'smooth_jerks': True}
+    margin = ('collision_cost_config', 'contact_manager_config', 'default_margin')
+    assert 'collision_cost_config.enabled is false' in inactive_reason('trajopt_default_composite', margin, effective)
+    assert not inactive_reason('trajopt_default_composite', ('collision_cost_config', 'enabled'), effective)
+    assert not inactive_reason('trajopt_default_composite', ('jerk_coeff',), effective)
+
+
+CONSTRAINT = ('collision_constraint_config', 'contact_manager_config')
+COST = ('collision_cost_config', 'contact_manager_config')
+
+
+def pair(first, second, margin):
+    return {'first_link': first, 'second_link': second, 'margin': margin}
+
+
+def test_setting_or_removing_a_pair_leaves_every_other_pair_and_its_place():
+    configs = (MarginConfig(CONSTRAINT), MarginConfig(COST, 0.02))
+    arm_pair, table_pair = pair('gripper', 'arm', 0.01), pair('table', 'gripper', 0.03)
+    settings = {'collision_cost_config': {'contact_manager_config': {
+        'pair_margin_override_type': 'MODIFY', 'pair_margins': [table_pair, arm_pair]}}}
+    # one table: a pair once, the link that stays put first
+    assert pair_margins.table(settings, configs, ['arm', 'gripper']) == [
+        ('gripper', 'arm', {'collision_cost_config': 0.01}), ('table', 'gripper', {'collision_cost_config': 0.03})]
+    both = {'collision_constraint_config': 0.01, 'collision_cost_config': 0.04}
+    # the pair is the same one with its links the other way round, and keeps its place
+    out = pair_margins.changes(settings, settings, configs, 'gripper', ['table'], both, RESET)
+    assert out[COST + ('pair_margins',)] == [pair('table', 'gripper', 0.04), arm_pair]
+    assert out[CONSTRAINT + ('pair_margins',)] == [pair('gripper', 'table', 0.01)]
+    assert out[CONSTRAINT + ('pair_margin_override_type',)] == 'MODIFY'
+    assert pair_margins.changes(settings, settings, configs, 'table', ['gripper'],
+                                {'collision_cost_config': 0.03}, RESET) == {}  # nothing differs
+    gone = pair_margins.changes(settings, settings, configs, 'arm', ['gripper'],
+                                dict.fromkeys(both, None), RESET)
+    assert gone == {COST + ('pair_margins',): [table_pair]}
+
+
+def echo_server(profile_type, settings, done):
+    """Refuses a negative planning_time, else answers what it was sent."""
+    if any((one.get('solver_config') or {}).get('planning_time', 1) < 0 for one in settings):
+        done(None, 'planning_time must be positive')
+        return
+    done([dict(one) for one in settings], None)
+
+
+def workspace_of(program_):
+    workspace = ProfileWorkspace(lambda: program_, None, None, lambda: None)
+    workspace.editor = ProfileEditor(echo_server)
+    workspace._sets[program_.profiles_file] = ProfileSet(
+        {'OMPLMotionPlannerTask': {'SHARED': {'ompl_real_vector_move': {}}}})
+    return workspace
+
+
+def set_time(workspace, move, seconds):
+    errors = []
+    workspace.edit(OMPL_MOVE, move, lambda *_: {('solver_config', 'planning_time'): seconds},
+                   lambda name, report, error: errors.append(error))
+    return errors[0]
+
+
+def test_editing_a_waypoint_never_changes_another_one_or_the_named_profile():
+    first, second = (Move(CartesianTarget(Pose()), profile='SHARED') for _ in range(2))
+    program_ = Program(moves=[first, second], pipeline='OMPLPipeline', profiles_file='')
+    workspace = workspace_of(program_)
+    assert set_time(workspace, first, 7.0) is None
+    assert (first.profile, second.profile) == ('CUSTOM_1', 'SHARED')
+    set_time(workspace, first, 8.0)
+    assert first.profile == 'CUSTOM_1'  # its own: edited in place
+    workspace.create_profile('CUSTOM_1', 'SLOW_SEARCH')
+    second.profile = 'SLOW_SEARCH'
+    set_time(workspace, second, 9.0)
+    profiles = workspace.current()
+    times = {name: profiles.entry('OMPLMotionPlannerTask', name, 'ompl_real_vector_move')
+             for name in ('SHARED', 'SLOW_SEARCH', 'CUSTOM_1')}
+    assert times['SHARED'] == {}
+    assert times['SLOW_SEARCH']['solver_config']['planning_time'] == 8.0
+    assert times['CUSTOM_1']['solver_config']['planning_time'] == 9.0
+    workspace.revert()
+    assert (first.profile, second.profile) == ('SHARED', 'SHARED')
+
+
+def test_a_refused_edit_leaves_no_new_profile():
+    move = Move(CartesianTarget(Pose()), profile='SHARED')
+    workspace = workspace_of(Program(moves=[move], profiles_file=''))
+    assert 'positive' in set_time(workspace, move, -1.0)
+    assert move.profile == 'SHARED' and not workspace.current().dirty and not workspace.busy
+
+
+PROGRAM_TIME = Group('MinLengthTask', 'min_length', PROGRAM)
+SPLINE = Group(SPLINE_TASK, SPLINE_MOVE, MOVE)
+
+
+def edit(workspace, group, move, changes):
+    got = []
+    workspace.edit(group, move, lambda *_: changes, lambda name, report, error: got.append((name, report, error)))
+    return got[0]
+
+
+def test_a_program_edit_leaves_its_profile_as_it_was_and_copies_all_of_it():
+    move = Move(CartesianTarget(Pose()), profile='SHARED')
+    program_ = Program(moves=[move], profile='SHARED', profiles_file='')
+    workspace = workspace_of(program_)
+    name, report, error = edit(workspace, PROGRAM_TIME, None, {('min_length',): 30})
+    assert error is None and report.made_from == 'SHARED'
+    assert (program_.profile, move.profile) == ('CUSTOM_1', 'SHARED')
+    profiles = workspace.current()
+    assert not profiles.has_entry('MinLengthTask', 'SHARED', 'min_length')
+    # the program's start state is looked up by this name, so the move profiles come too
+    assert profiles.has_entry('OMPLMotionPlannerTask', 'CUSTOM_1', 'ompl_real_vector_move')
+    edit(workspace, PROGRAM_TIME, None, {('min_length',): 40})
+    assert program_.profile == 'CUSTOM_1'
+    workspace.revert()
+    assert program_.profile == 'SHARED'
+
+
+def test_a_new_profile_does_not_change_the_speed_by_itself():
+    factors = ('max_velocity_scaling_factor', 'max_acceleration_scaling_factor')
+    default, named = Move(CartesianTarget(Pose())), Move(CartesianTarget(Pose()), profile='SHARED')
+    program_ = Program(moves=[default, named], profile='SLOW', profiles_file='')
+    workspace = workspace_of(program_)
+    workspace.current().set_entry(SPLINE_TASK, 'SLOW', 'iterative_spline_composite', dict.fromkeys(factors, 0.1))
+    # DEFAULT: the server's own entry (factors 1) goes along to the copy
+    set_time(workspace, default, 7.0)
+    assert workspace.current().entry(SPLINE_TASK, default.profile, SPLINE_MOVE) == dict.fromkeys(factors, 1.0)
+    # a first speed entry replaces both of the composite's factors: the other one keeps its value
+    _, report, _ = edit(workspace, SPLINE, named, {('max_velocity_scaling_factor',): 0.05})
+    assert workspace.current().entry(SPLINE_TASK, named.profile, SPLINE_MOVE) == {
+        'max_velocity_scaling_factor': 0.05, 'max_acceleration_scaling_factor': 0.1}
+    assert any('max_acceleration_scaling_factor = 0.1' in line for line in report.kept)
+
+
+def test_choosing_another_name_does_not_overtake_an_edit_being_checked():
+    move = Move(CartesianTarget(Pose()), profile='SHARED')
+    workspace = workspace_of(Program(moves=[move], profiles_file=''))
+    replies = []
+    workspace.editor = ProfileEditor(
+        lambda kind, settings, done: replies.append(lambda: echo_server(kind, settings, done)))
+    workspace.edit(OMPL_MOVE, move, lambda *_: {('solver_config', 'planning_time'): 7.0}, lambda *_: None)
+    workspace.when_idle(lambda: setattr(move, 'profile', 'DEFAULT'))
+    assert workspace.busy and move.profile == 'SHARED'
+    while replies:
+        replies.pop(0)()
+    assert move.profile == 'DEFAULT' and not workspace.busy
+    assert workspace.current().has_entry('OMPLMotionPlannerTask', 'CUSTOM_1', 'ompl_real_vector_move')
+
+
+def test_what_runs_faster_than_the_programs_speed_is_found():
+    factors = ('max_velocity_scaling_factor', 'max_acceleration_scaling_factor')
+    program_ = Program(profile='SLOW', profiles_file='', moves=[
+        Move(CartesianTarget(Pose()), profile=name) for name in ('DEFAULT', 'PLAIN', 'GENTLE', 'HALF')])
+    profiles = ProfileSet()
+    assert speed_overrides(program_, profiles)[1] == []  # nothing is slowed, so nothing overrides it
+    profiles.set_entry(SPLINE_TASK, 'SLOW', 'iterative_spline_composite', dict.fromkeys(factors, 0.2))
+    profiles.set_entry(SPLINE_TASK, 'GENTLE', SPLINE_MOVE, dict.fromkeys(factors, 0.1))
+    profiles.set_entry(SPLINE_TASK, 'HALF', SPLINE_MOVE, {factors[0]: 0.1})  # acceleration: 1
+    limit, faster = speed_overrides(program_, profiles)
+    assert limit == (0.2, 0.2)
+    assert faster == [('waypoint 1', 'DEFAULT', (1.0, 1.0), True), ('waypoint 4', 'HALF', (0.1, 1.0), False)]
+    program_.profile = 'DEFAULT'  # the start state is looked up by the program's name
+    profiles.set_entry(SPLINE_TASK, 'DEFAULT', 'iterative_spline_composite', dict.fromkeys(factors, 0.2))
+    assert speed_overrides(program_, profiles)[1][0] == ('start state', 'DEFAULT', (1.0, 1.0), True)

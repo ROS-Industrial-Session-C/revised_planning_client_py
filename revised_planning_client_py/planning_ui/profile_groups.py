@@ -22,60 +22,43 @@ class Group:
     namespace: str     # the task that reads it
     profile_type: str  # the ProfilePoly field
     scope: str         # MOVE or PROGRAM
-    title: str
-    about: str
 
 
 def _ompl() -> Tuple[Group, ...]:
-    return (Group('OMPLMotionPlannerTask', 'ompl_real_vector_move', MOVE, 'OMPL: search to this waypoint',
-                  'Planning time, planners and the collision check while searching for the path that '
-                  'ends at this waypoint.'),)
+    return (Group('OMPLMotionPlannerTask', 'ompl_real_vector_move', MOVE),)
 
 
 def _trajopt() -> Tuple[Group, ...]:
     namespace = 'TrajOptMotionPlannerTask'
     return (
-        Group(namespace, 'trajopt_default_move', MOVE, 'TrajOpt: how to reach this waypoint',
-              'Whether the waypoint is a hard constraint or a cost, its tolerances and weights.'),
-        Group(namespace, 'trajopt_default_composite', PROGRAM, 'TrajOpt: collision and smoothing',
-              'Collision avoidance (cost and constraint, margins) and smoothing of the whole path.'),
-        Group(namespace, 'trajopt_osqp_solver', PROGRAM, 'TrajOpt: optimiser',
-              'Iteration limits and tolerances of the optimiser and its QP solver.'),
+        Group(namespace, 'trajopt_default_move', MOVE),
+        Group(namespace, 'trajopt_default_composite', PROGRAM),
+        Group(namespace, 'trajopt_osqp_solver', PROGRAM),
     )
 
 
 def _trajopt_ifopt() -> Tuple[Group, ...]:
     namespace = 'TrajOptIfoptMotionPlannerTask'
     return (
-        Group(namespace, 'trajopt_ifopt_default_move', MOVE, 'TrajOpt IFOPT: how to reach this waypoint',
-              'Whether the waypoint is a hard constraint or a cost, its tolerances and weights.'),
-        Group(namespace, 'trajopt_ifopt_default_composite', PROGRAM, 'TrajOpt IFOPT: collision and smoothing',
-              'Collision avoidance and smoothing of the whole path.'),
-        Group(namespace, 'trajopt_ifopt_osqp_solver', PROGRAM, 'TrajOpt IFOPT: optimiser',
-              'Iteration limits and tolerances of the optimiser and its QP solver.'),
+        Group(namespace, 'trajopt_ifopt_default_move', MOVE),
+        Group(namespace, 'trajopt_ifopt_default_composite', PROGRAM),
+        Group(namespace, 'trajopt_ifopt_osqp_solver', PROGRAM),
     )
 
 
 def _descartes(precision: str) -> Tuple[Group, ...]:
     namespace = 'DescartesMotionPlannerTask'
     return (
-        Group(namespace, f'descartes_default_move_{precision}', MOVE, 'Descartes: candidates at this waypoint',
-              'Sampling about the tool axis, IK solver and collision check of the candidate poses.'),
-        Group(namespace, f'descartes_ladder_graph_solver_{precision}', PROGRAM, 'Descartes: graph search',
-              'The search for the cheapest path through the candidates.'),
+        Group(namespace, f'descartes_default_move_{precision}', MOVE),
+        Group(namespace, f'descartes_ladder_graph_solver_{precision}', PROGRAM),
     )
 
 
-_MIN_LENGTH = Group('MinLengthTask', 'min_length', PROGRAM, 'Before planning: minimum number of states',
-                    'Adds states between the waypoints until the program has this many.')
-_CONTACT_CHECK = Group('DiscreteContactCheckTask', 'contact_check', PROGRAM, 'After planning: contact check',
-                       'The final collision check of the finished path. It decides whether the plan is '
-                       'accepted.')
+_MIN_LENGTH = Group('MinLengthTask', 'min_length', PROGRAM)
+_CONTACT_CHECK = Group('DiscreteContactCheckTask', 'contact_check', PROGRAM)
 _TIMING = (
-    Group('IterativeSplineParameterizationTask', 'iterative_spline_composite', PROGRAM,
-          'Timing: speed of the whole path', 'Velocity and acceleration scaling of the finished trajectory.'),
-    Group('IterativeSplineParameterizationTask', 'iterative_spline_move', MOVE,
-          'Timing: speed to this waypoint', 'Overrides the scaling of the whole path for this waypoint.'),
+    Group('IterativeSplineParameterizationTask', 'iterative_spline_composite', PROGRAM),
+    Group('IterativeSplineParameterizationTask', 'iterative_spline_move', MOVE),
 )
 
 _PLANNERS = {

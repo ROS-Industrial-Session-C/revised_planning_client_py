@@ -56,7 +56,9 @@ PIPELINES = {
                      'TrajOpt optimisation, then contact check',
                      _TRAJOPT_HELP,
                      ('Smooth, deterministic; needs a good start.',
-                      'Collision avoidance comes from the TrajOpt profile (cost or constraint, margins).')),
+                      'Collision avoidance comes from the TrajOpt profile (cost or constraint, margins).',
+                      'LINEAR moves: check the playback. The joint solution can change between two states, '
+                      'and the tool then leaves the line.')),
         PipelineInfo('TrajOptIfoptPipeline', SEED_FROM_START, True,
                      'TrajOpt (IFOPT/OSQP formulation), then contact check',
                      _TRAJOPT_HELP,

@@ -35,6 +35,8 @@ class ApplyReport:
     kept: List[str] = field(default_factory=list)    # written to stop the server changing them
     notes: List[str] = field(default_factory=list)   # changed anyway
     inactive: List[str] = field(default_factory=list)  # blocks that are switched off and were edited
+    made_from: str = ''  # the edit went to a new profile name, copied from this one
+    unused: bool = False  # ... which nothing took: another name was chosen meanwhile
 
 
 def set_path(settings: Dict[str, Any], path: Path, value: Any) -> None:
@@ -129,7 +131,9 @@ class ProfileEditor:
                     report.kept.append(f'{".".join(path)} = {format_value(wanted[path])}')
                 else:
                     report.notes.append(f'{".".join(path)} is now {format_value(new[path])}')
-            tidy = self._without_default_blocks(fixed, changes, default, message)
+            # Only what had to be written here is tidied away: what the profile already said stays,
+            # also where it equals the default.
+            tidy = self._without_default_blocks(fixed, changes, default, message) if report.kept else fixed
             if tidy != fixed:
                 verify(tidy, fixed, wanted, asked, report)
             elif report.kept:

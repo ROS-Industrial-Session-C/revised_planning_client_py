@@ -41,6 +41,7 @@ class PlanView:
     tcp: list = field(default_factory=list)                # Pose or None per point, working frame
     targets: list = field(default_factory=list)
     limits: dict = field(default_factory=dict)             # joint -> JointLimit when planned
+    scene: Any = None            # SceneStamp it was planned in; None when not known
 
 
 @dataclass

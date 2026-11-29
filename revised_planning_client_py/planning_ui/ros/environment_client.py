@@ -7,9 +7,10 @@ in time ends with an error. Nothing is sent twice: a change that was not answere
 been applied.
 """
 
+from dataclasses import dataclass
 import threading
 import time
-from typing import Callable, Optional, Sequence
+from typing import Callable, Optional, Sequence, Tuple
 
 from tesseract_msgs.srv import GetEnvironmentInformation, ModifyEnvironment
 
@@ -18,10 +19,20 @@ TIMEOUT = 10.0      # s to wait for a reply
 CHECK_PERIOD = 0.5  # s between looks for late replies
 
 
+@dataclass(frozen=True)
+class SceneStamp:
+    """Which planning scene: it differs after a scene change and after a server restart."""
+
+    environment_id: str
+    revision: int
+    server: Tuple[str, ...]   # publisher ids of the server's environment topic: new after a restart
+
+
 class EnvironmentClient:
     def __init__(self, node, monitor_namespace: str = 'revised_planning_server', run=None):
         self._run = run or (lambda function: function())
         self.namespace = monitor_namespace.strip('/')
+        self._node = node
         self._info = node.create_client(GetEnvironmentInformation, f'/{self.namespace}/get_tesseract_information')
         self._modify = node.create_client(ModifyEnvironment, f'/{self.namespace}/modify_tesseract')
         self._waiting = {}  # future -> (deadline, client, done)
@@ -34,6 +45,23 @@ class EnvironmentClient:
     def info(self, flags: int, done: Done) -> None:
         """``flags``: GetEnvironmentInformation.Request constants, or-ed; 0 gives id and revision."""
         self._call(self._info, GetEnvironmentInformation.Request(flags=flags), done)
+
+    def stamp(self, done: Done) -> None:
+        """``done(SceneStamp, error)``. Without the environment topic a restart of the server
+        cannot be seen, so there is no stamp then."""
+        topic = f'/{self.namespace}/tesseract_published_environment'
+
+        def replied(response, error):
+            if error:
+                done(None, error)
+                return
+            publishers = tuple(sorted(bytes(p.endpoint_gid).hex()
+                                      for p in self._node.get_publishers_info_by_topic(topic)))
+            if not publishers:
+                done(None, f'nothing publishes {topic}: the planning server must run with publish_environment')
+                return
+            done(SceneStamp(response.id, response.revision, publishers), None)
+        self.info(0, replied)
 
     def modify(self, environment_id: str, commands: Sequence, done: Done) -> None:
         """Apply ``commands`` on top of the current revision. The environment stops at the first

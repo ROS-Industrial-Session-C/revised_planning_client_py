@@ -185,6 +185,11 @@ class WebApp:
             self.profiles.refresh()
         elif event == 'planning':
             self.plan_panel.refresh_planning()
+        elif event == 'execution':
+            self.plan_panel.refresh_execution()
+        elif event == 'executed':
+            self.plan_panel.execute.finished()
+            self.plan_panel.refresh()
         elif event == 'preview':
             self.waypoint_info.refresh()
         elif event == 'plan':

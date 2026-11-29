@@ -143,32 +143,69 @@ ros2 launch revised_planning_client_py trajectory_executor.launch.py            
 ros2 launch revised_planning_client_py trajectory_executor.launch.py robot:=dual_fr3_left name:=left_executor
 ```
 
-The joints and the controller action come from the robot file (`robot:=`, default `ur5e`); there is no default
-without it, so `ros2 run … trajectory_executor` alone stops. `name:=` sets the node name and so the service
-names (`/left_executor/execute`): give each FR3 arm its own executor. In the root compose,
-`ROBOT=dual_fr3_left docker compose up -d trajectory_executor` starts it for an arm.
+**The executor moves nothing unless started with `allow_execution:=true`** (in the root compose:
+`ALLOW_EXECUTION=1`). The joints and `start_tolerance` come from the robot file (`robot:=`, default
+`ur5e`); there is no default without it, so `ros2 run … trajectory_executor` alone stops. `name:=`
+sets the node name and so the service names (`/left_executor/execute`). In the root compose,
+`ROBOT=dual_fr3_left docker compose up -d trajectory_executor` starts it for an arm. Dual arm
+execution is not handled: each executor allows one motion, but two executors can move two arms at once.
 
-It keeps the latest trajectory published on `trajectory_topic` and moves nothing until it is called, so
-the plan can be checked in RViz first:
+It keeps the latest trajectory published on `trajectory_topic` and moves nothing until it is asked:
 
 ```bash
 ros2 service call /trajectory_executor/execute std_srvs/srv/Trigger          # /<name>/execute with name:=
-ros2 service call /trajectory_executor/cancel std_srvs/srv/Trigger           # aborts a running motion
+ros2 service call /trajectory_executor/cancel std_srvs/srv/Trigger           # cancels the motion
 ```
 
-`execute` sends the trajectory to the controller's `FollowJointTrajectory` action. It is refused when no
-trajectory was received, one is already running, the controller is not available, the trajectory joints
-differ from `joint_names`, the waypoint times do not increase, or the arm is further than
-`start_tolerance` from the first waypoint.
+It also offers the action `/trajectory_executor/follow_joint_trajectory` (`control_msgs/FollowJointTrajectory`),
+which runs the trajectory in the goal, with the same checks; the planning web UI uses it. A refused
+goal is aborted with the reason in `error_string`.
 
-Its parameters (`trajectory_topic`, `controller_action`, `joint_names`, `start_tolerance`, `goal_time_tolerance`,
-`clear_after_success`) have defaults in `trajectory_executor.py`.
+**Controller:** it asks `controller_manager` for the **active** controller that commands the robot
+file's joints (`JointTrajectoryController` or UR's `ScaledJointTrajectoryController`). It never
+switches controllers. An action that exists does not mean its controller is active. The robot file's
+`controller_action` is only used to tell a plan-only robot (empty).
 
-A cancelled run is logged as cancelled, not as executed.
+**A motion is refused** when execution is disabled; one is already running; no single supported
+controller is active; the joint states are old or missing; the robot is moving; the trajectory's
+joints differ from the robot file's, its times do not increase, a value is not a number or it does
+not start at rest; or a joint is more than `start_tolerance` (0.01 rad) from the first state. For a
+UR whose hardware is not `mock_components`, the External Control program must run, the robot mode
+must be `RUNNING` and the safety mode `NORMAL` or `REDUCED` (**not tested on a real robot**).
+
+The trajectory controller has no start tolerance of its own; its `constraints.<joint>.trajectory`
+(0.4 to 0.5 rad on the UR) applies to the tracking error during the motion. The first state of the
+trajectory (time 0) is sent, so `start_tolerance` bounds the step the robot is asked to make.
+
+**What it does not check:** the planning scene (the web UI checks it before sending), and the path
+between states. It sends positions and velocities, so the controller follows a cubic spline between
+the states, while Tesseract's interpolated contact check does not check that exact timed curve; the
+difference has not been measured.
+
+**Cancel is not an emergency stop.** By default the controller holds the position at once
+(`constraints.decelerate_on_cancel: false` on the UR mock). Closing a client does not stop a motion.
+Stopping the executor cancels its motion first (on `SIGINT` or `SIGTERM`; the compose service stops
+with `SIGINT`), but **a killed or crashed executor leaves the motion running**, and a restarted one
+cannot cancel it (it refuses new motions while the robot moves). Another client sending a goal to the
+controller replaces the motion; the executor then reports it as failed.
+
+**Unknown state:** when the controller cannot be reached for 5 s, or was restarted, the goal is
+aborted to the client with `unknown: …`. The executor keeps the motion claimed, so no other can
+start, and keeps asking the controller to cancel it (also on `~/cancel`) until the controller reports
+a result or says that it has no such goal. If it stays like this, check the robot, then restart the
+executor. On a real UR, a motion is cancelled as soon as the program stops or the modes leave
+`RUNNING` / `NORMAL` or `REDUCED`, so that it does not resume later (**not tested on a real robot**).
+
+`~/status` (`diagnostic_msgs/DiagnosticStatus`, latched) says whether a motion could start and why
+not, with the controller, the hardware plugin, speed scaling and the UR modes.
+
+Other parameters (`still_velocity`, `joint_state_max_age`, `goal_time_tolerance`,
+`clear_after_success`, `trajectory_topic`, `controller_manager`) have defaults in
+`trajectory_executor.py`.
 
 A **failed** planning run publishes nothing, so the executor still holds the plan from before it. If the
-arm has not moved since, `execute` runs that older plan. After a failed run, plan again before you
-call `execute`.
+arm has not moved since, `~/execute` runs that older plan. After a failed run, plan again before you
+call it.
 
 ### With the planning server of `revised_planning_server/docker`
 
@@ -178,7 +215,7 @@ Keep `--no-deps`: without it `revised_planning_client_py` also starts the old se
 
 ```bash
 export CURRENT_UID="$(id -u):$(id -g)"
-docker compose -f compose.run.yaml up -d --no-deps trajectory_executor revised_planning_client_shell
+ALLOW_EXECUTION=1 docker compose -f compose.run.yaml up -d --no-deps trajectory_executor revised_planning_client_shell
 docker exec -it tesseract_revised_planning_client_shell bash
 ```
 

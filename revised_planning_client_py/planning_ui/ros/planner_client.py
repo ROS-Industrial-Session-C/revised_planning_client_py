@@ -32,6 +32,7 @@ class PlanResult:
     dotgraph: str = ''            # the Task Composer graph of the run
     velocities: Tuple[Tuple[float, ...], ...] = ()      # per state, joint_names order
     accelerations: Tuple[Tuple[float, ...], ...] = ()
+    initial_state: Tuple[Tuple[str, float], ...] = ()   # every joint as the server saw it
 
 
 Done = Callable[[PlanResult], None]
@@ -129,7 +130,8 @@ class PlannerClient:
                 tuple(_seconds(p.time_from_start) for p in trajectory.points),
                 times, dotgraph=response.dotgraph,
                 velocities=tuple(tuple(p.velocities) for p in trajectory.points),
-                accelerations=tuple(tuple(p.accelerations) for p in trajectory.points))
+                accelerations=tuple(tuple(p.accelerations) for p in trajectory.points),
+                initial_state=tuple((j.first, j.second) for j in response.initial_state))
             self._show(response, label, result, done)
 
         self._run(lambda: self._action.send_goal_async(goal, feedback_callback=feedback).add_done_callback(accepted))
@@ -181,4 +183,3 @@ def _with(result: PlanResult, text: str) -> PlanResult:
 
 def _seconds(duration) -> float:
     return duration.sec + duration.nanosec * 1e-9
-

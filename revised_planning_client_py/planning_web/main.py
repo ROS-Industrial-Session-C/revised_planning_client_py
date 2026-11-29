@@ -26,6 +26,7 @@ def main(args=None) -> int:
         'workbench_topic': node.declare_parameter(
             'workbench_topic', '/tesseract_joint_trajectory_workbench').value,
         'monitor_namespace': node.declare_parameter('monitor_namespace', 'revised_planning_server').value,
+        'executor_name': node.declare_parameter('executor_name', 'trajectory_executor').value,
     }
 
     # No callback blocks. With several threads, the 500 joint states per second of a UR slow

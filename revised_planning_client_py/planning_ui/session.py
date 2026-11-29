@@ -14,7 +14,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 from tesseract_msgs.msg import Joint
 from tesseract_msgs.srv import GetEnvironmentInformation
 
-from revised_planning_client_py.planning_ui import ik_choice, plan_match, planner_help
+from revised_planning_client_py.planning_ui import execution, ik_choice, plan_match, planner_help
 from revised_planning_client_py.planning_ui.model import (
     CartesianTarget, JointTarget, Move, NO_TOLERANCE, Pose, Program)
 from revised_planning_client_py.planning_ui.plan_history import (
@@ -22,7 +22,9 @@ from revised_planning_client_py.planning_ui.plan_history import (
 from revised_planning_client_py.planning_ui.profile_workspace import ProfileWorkspace
 from revised_planning_client_py.planning_ui.ros import ghosts as ghost_colors
 from revised_planning_client_py.planning_ui.ros import messages, program_loader
-from revised_planning_client_py.planning_ui.ros.environment_client import EnvironmentClient
+from revised_planning_client_py.planning_ui.ros.environment_client import EnvironmentClient, SceneStamp
+from revised_planning_client_py.planning_ui.ros.executor_client import (
+    ExecutorClient, trajectory_message)
 from revised_planning_client_py.planning_ui.ros.ghosts import GhostPublisher
 from revised_planning_client_py.planning_ui.ros.joint_state_reader import JointStateReader
 from revised_planning_client_py.planning_ui.ros.kinematics_client import EnvironmentInfo, KinematicsClient
@@ -34,6 +36,7 @@ CONTACT_DISTANCE = 0.05  # m: report pairs closer than this
 STATIC_DISTANCE = 0.2    # m: look this far for pairs that no pose moves apart (margins matter there)
 DRAG_PERIOD = 0.1        # s between looks for a dragged pose to preview
 FK_TIMEOUT = 20.0        # s to wait for the tool poses of a plan
+EXECUTOR_LOST = 5.0      # s without the executor, or with it idle, before a result is given up
 JOINTS_PERIOD = 0.1      # s between readings of the joint states
 GHOST_PREVIEW = 'preview'
 GHOST_PLANNED = 'planned'
@@ -77,7 +80,7 @@ class Session:
     def __init__(self, node, post: Callable[[Callable[[], None]], None], listener: Callable[[str], None],
                  run: Optional[Callable[[Callable[[], None]], None]] = None,
                  kinematics_namespace: str = '/planning_kinematics', markers_factory=None, ghosts=None,
-                 **planner_args):
+                 executor_name: str = 'trajectory_executor', **planner_args):
         """``post``: run on the UI thread. ``run``: run on the ROS executor thread (requests)."""
         self._node = node
         self._post = post
@@ -93,6 +96,11 @@ class Session:
 
         self.environment: Optional[EnvironmentInfo] = None
         self.joint_limits: Dict[str, JointLimit] = {}        # as loaded on the planning server
+        self.scene_stamp: Optional[SceneStamp] = None        # of the planning server now
+        self._stamp_pending = False
+        self.executor = ExecutorClient(node, executor_name, run)
+        self.execution: Optional[execution.Execution] = None  # the motion this UI asked for
+        self.execution_outcome: Tuple[str, str] = ('', '')   # succeeded/canceled/failed, text
         self._limits_wanted = True
         self._limits_pending = False
         self.program = Program()
@@ -114,6 +122,7 @@ class Session:
         self.status = 'connecting to the kinematics service…'
         self.saved_name = ''
         self.joints: Dict[str, float] = {}
+        self._joint_times: Dict[str, float] = {}             # when each joint was last published
         self._previews: Dict[int, Tuple[float, ...]] = {}   # move -> joint pose shown (reference)
         self._joint_tcp: Dict[int, Pose] = {}               # joint moves -> FK pose for the marker
         self._static_pairs = frozenset()
@@ -126,6 +135,7 @@ class Session:
         self._info_pending = False
         node.create_timer(1.0, lambda: self._post(self._poll_environment))
         node.create_timer(DRAG_PERIOD, lambda: self._post(self._flush_drag))
+        node.create_timer(1.0, lambda: self._post(self._watch_execution))
 
     # ------------------------------------------------------------------
     # Environment (from the planning server, via the kinematics service)
@@ -155,7 +165,21 @@ class Session:
         self._limits_wanted = False
         self.joint_limits = joint_limits(response.joints)
 
+    def _read_stamp(self) -> None:
+        if self._stamp_pending:
+            return
+        if not self.server_environment.ready():
+            self.scene_stamp = None
+            return
+        self._stamp_pending = True
+
+        def reply(stamp, _error):
+            self._stamp_pending = False
+            self.scene_stamp = stamp
+        self.server_environment.stamp(lambda stamp, error: self._post(lambda: reply(stamp, error)))
+
     def _poll_environment(self) -> None:
+        self._read_stamp()
         if self._limits_wanted:
             self._load_joint_limits()
         if not self.kinematics.ready():
@@ -271,6 +295,7 @@ class Session:
     def _joints(self, values: Dict[str, float]) -> None:
         first = not self.joints
         self.joints.update(values)
+        self._joint_times.update(dict.fromkeys(values, time.monotonic()))
         if first:
             self._learn_static_pairs()
             self._listener('joints')
@@ -670,6 +695,9 @@ class Session:
         if self.planning:
             self._say('already planning')
             return
+        if self.robot_moving():
+            self._say('not planned: the trajectory executor is moving the robot')
+            return
         working_frame = self.program.working_frame or group.base_link
         tcp_frame = self.program.tcp_frame or group.tip_links[0]
         try:
@@ -688,12 +716,13 @@ class Session:
         sent = PlanInput.of(self.program, spec, profile_set.dirty, working_frame, start, label)
         revision = self._revision
         frames = (self.program.working_frame, self.program.tcp_frame)
+        scene = self.scene_stamp  # at most a second old: compared with the scene after planning
         self.planning, self.planning_stage, self.planning_since = 'planning', '', time.monotonic()
         self._say(f'planning with {self.program.pipeline}…')
         self._listener('planning')
         self.planner.plan(composite, profiles, self.program.pipeline,
                           f'#{number} {label} - {self.program.pipeline}',
-                          lambda result: self._post(lambda: self._plan_reply(result, sent, revision, frames)),
+                          lambda result: self._post(lambda: self._plan_reply(result, sent, revision, frames, scene)),
                           lambda text: self._post(lambda: self._plan_progress(text)))
 
     def _plan_progress(self, text: str) -> None:
@@ -721,7 +750,7 @@ class Session:
         self._say(text)
         self._listener('planning')
 
-    def _plan_reply(self, result: PlanResult, sent: PlanInput, revision: int, frames) -> None:
+    def _plan_reply(self, result: PlanResult, sent: PlanInput, revision: int, frames, scene=None) -> None:
         cancel_was_late = self.planning == 'cancelling' and result.successful
         current = revision == self._revision
         if result.successful:
@@ -730,6 +759,8 @@ class Session:
             outcome = 'cancelled' if result.cancelled else 'failed'
         record = self.history.add(time.strftime('%H:%M:%S'), sent, outcome, result.message,
                                   PlanView(result, limits=dict(self.joint_limits)), current)
+        if result.successful and scene is not None:
+            self._confirm_scene(record, scene)
         self.shown_plan = record
         text = f'plan #{record.number}: ' + ('the cancel came too late; ' if cancel_was_late else '') + result.message
         if not current:
@@ -774,6 +805,115 @@ class Session:
             self.kinematics.fk(group.name, group.joint_names, point,
                                lambda fk, error, i=i: self._post(lambda: reply(i, fk, error)),
                                *frames, check_collision=False)
+
+    def _confirm_scene(self, record: PlanRecord, before: SceneStamp) -> None:
+        """The plan belongs to a scene only if nothing changed while it was planned."""
+        def reply(after, _error):
+            if after is not None and after == before:
+                record.view.scene = before
+            self._listener('execution')
+        self.server_environment.stamp(lambda stamp, error: self._post(lambda: reply(stamp, error)))
+
+    # ------------------------------------------------------------------
+    # Execution (ros2_control, through the trajectory executor)
+    # ------------------------------------------------------------------
+
+    def robot_moving(self) -> bool:
+        """A motion this UI asked for, or one the executor reports."""
+        state = self.executor.state()
+        return self.execution is not None or (state is not None and state.executing)
+
+    def execution_blocker(self, record: Optional[PlanRecord]) -> str:
+        """Why ``record`` cannot be executed now, or ''."""
+        if self.execution is not None:
+            return f'plan #{self.execution.number} is being executed'
+        environment_id = self.environment.environment_id if self.environment else ''
+        now = time.monotonic()
+        ages = {name: now - when for name, when in self._joint_times.items()}
+        return execution.blocker(record, self.executor.state(), environment_id, self.scene_stamp, self.joints,
+                                 ages)
+
+    def execute(self, number: int) -> None:
+        """Run plan ``number`` on the robot. Call only when the user has confirmed it."""
+        record = self.history.get(number)
+        reason = self.execution_blocker(record)
+        if reason:
+            self._end_execution('refused', f'plan #{number} was not executed: {reason}')
+            return
+        # Claimed at once: a second press is refused while the scene is read.
+        claim = self.execution = execution.Execution(number, record.duration, time.monotonic())
+        self._listener('execution')
+
+        def checked(stamp, error):
+            if self.execution is not claim:
+                return
+            self.execution = None
+            self.scene_stamp = stamp
+            why = error or self.execution_blocker(record)
+            if claim.cancelling:
+                self._end_execution('canceled', f'plan #{number}: cancelled before it was sent')
+                return
+            if why:
+                self._end_execution('refused', f'plan #{number} was not executed: {why}')
+                return
+            result = record.view.result
+            self.execution = claim
+            claim.sent = True
+            self._say(f'executing plan #{number}…')
+            self.executor.execute(
+                trajectory_message(result.joint_names, result.points, result.velocities, result.times),
+                lambda outcome, message: self._post(lambda: self._execution_done(claim, outcome, message)))
+            self._listener('execution')
+        self.server_environment.stamp(lambda stamp, error: self._post(lambda: checked(stamp, error)))
+
+    def cancel_execution(self) -> None:
+        """Cancel the motion. Pressed again, or for a motion this page did not start, the
+        executor is asked to cancel whatever it has."""
+        running = self.execution
+        if running is not None and not running.cancelling:
+            running.cancelling = True
+            if running.sent:
+                self.executor.cancel_goal()
+            self._say('cancel requested')
+        else:
+            if running is not None:
+                running.cancelling = True
+            self.executor.cancel_motion(lambda accepted, message: self._post(
+                lambda: self._say(message if accepted else f'cancel not done: {message}')))
+        self._listener('execution')
+
+    def _execution_done(self, claim, outcome: str, message: str) -> None:
+        if self.execution is not claim:
+            return
+        self.execution = None
+        self._end_execution(outcome, f'plan #{claim.number}: {message}')
+
+    def _end_execution(self, outcome: str, text: str) -> None:
+        self.execution_outcome = (outcome, text)
+        self._say(text)
+        self._listener('executed')
+
+    def _watch_execution(self) -> None:
+        running = self.execution
+        if running is None or not running.sent:
+            return
+        state, now = self.executor.state(), time.monotonic()
+        if state is None:
+            running.idle_since = None
+            if running.lost_since is None:
+                running.lost_since = now
+            elif now - running.lost_since > EXECUTOR_LOST:
+                self._execution_done(running, 'unknown', 'the trajectory executor is gone: whether the robot '
+                                                         'still moves is not known')
+            return
+        running.lost_since = None
+        if state.executing:
+            running.idle_since = None
+        elif running.idle_since is None:
+            running.idle_since = now
+        elif now - running.idle_since > EXECUTOR_LOST:
+            self._execution_done(running, 'unknown', 'the executor reports no motion and sent no result '
+                                                     '(restarted?): check the robot')
 
     def show_record(self, number: int) -> None:
         """Preview an earlier plan of this session. Nothing is sent to the Workbench or the robot."""

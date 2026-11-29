@@ -4,9 +4,8 @@ from typing import Tuple
 
 INTRO = """**Plan a motion for the robot, check it, tune it.**
 
-**Nothing on this page moves the robot.** Each plan is published for the Tesseract Workbench. If a
-trajectory executor is running, it keeps the latest plan and moves only when its *execute* service
-is called."""
+**Only Execute moves the robot**, after a confirmation, and only when the trajectory executor was
+started with execution enabled. Planning and previews move nothing."""
 
 FIRST_PLAN = """1. **Check the Status line** at the top of the panel: it should say *connected*.
 2. **Add a waypoint** (*Program* tab), or open a saved program under *Open a program*.
@@ -20,6 +19,8 @@ FIRST_PLAN = """1. **Check the Status line** at the top of the panel: it should 
 5. Under *Plan and preview*, press **Plan**. The plan starts from where the arm is now.
 6. Press **▶ Play** and watch the blue see-through robot. Choose earlier plans in the **Plan** list
    or step with **‹ Older** and **Newer ›**.
+   **Execute** runs the shown plan on the robot. The line under it says why it is disabled; plans
+   marked **can execute** start where the robot is now. *Cancel execution* is not an emergency stop.
 7. **Save** the program under *Waypoints* to run it later with the command-line client."""
 
 SCENE = """| In the 3D view | Meaning |

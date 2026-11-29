@@ -27,3 +27,6 @@
       - right_fr3_joint6
       - right_fr3_joint7
     controller_action: ''
+    # Largest difference per joint (rad) between the robot and a trajectory's start at which the
+    # executor still runs it. The trajectory controller has no such check; 0.01 is MoveIt's default.
+    start_tolerance: 0.01

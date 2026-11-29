@@ -14,7 +14,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 from tesseract_msgs.msg import Joint
 from tesseract_msgs.srv import GetEnvironmentInformation
 
-from revised_planning_client_py.planning_ui import execution, ik_choice, plan_match, planner_help
+from revised_planning_client_py.planning_ui import execution, ik_choice, plan_check, plan_match, planner_help
 from revised_planning_client_py.planning_ui.model import (
     CartesianTarget, JointTarget, Move, NO_TOLERANCE, Pose, Program)
 from revised_planning_client_py.planning_ui.plan_history import (
@@ -40,6 +40,7 @@ EXECUTOR_LOST = 5.0      # s without the executor, or with it idle, before a res
 JOINTS_PERIOD = 0.1      # s between readings of the joint states
 GHOST_PREVIEW = 'preview'
 GHOST_PLANNED = 'planned'
+GHOST_CONTACT = 'contact'
 
 
 def joint_limits(joints) -> Dict[str, JointLimit]:
@@ -48,6 +49,16 @@ def joint_limits(joints) -> Dict[str, JointLimit]:
     return {j.name: JointLimit(j.limits.lower, j.limits.upper, j.limits.velocity, j.limits.acceleration,
                                j.type == Joint.PRISMATIC)
             for j in joints if j.type in moving and not j.limits.empty}
+
+
+@dataclass
+class PlanCheck:
+    """One run of the trajectory check on a plan."""
+
+    settings: plan_check.CheckSettings
+    joint_names: Tuple[str, ...]        # of the contacts' states
+    response: object = None             # CheckTrajectory.Response
+    error: str = ''
 
 
 @dataclass
@@ -914,6 +925,69 @@ class Session:
         elif now - running.idle_since > EXECUTOR_LOST:
             self._execution_done(running, 'unknown', 'the executor reports no motion and sent no result '
                                                      '(restarted?): check the robot')
+
+    # ------------------------------------------------------------------
+    # Plan check (tesseract::environment::checkTrajectory, through the kinematics service)
+    # ------------------------------------------------------------------
+
+    def load_check_settings(self, number: int) -> None:
+        """The contact check settings plan ``number`` was made with, as the server fills them."""
+        record = self.history.get(number)
+        if record is None or record.view.check_base is not None or record.view.check_asked:
+            return
+        record.view.check_asked = True
+        try:
+            request = plan_check.request_dictionary(record.sent.profiles, record.sent.program_profile)
+        except ValueError as error:
+            record.view.check_error = str(error)
+            return
+
+        def reply(effective, error):
+            if error:
+                record.view.check_error = f"The plan's contact check settings could not be read: {error}"
+                record.view.check_asked = False
+            else:
+                record.view.check_base = effective.entries[0].profile.contact_check[0]
+                record.view.check_error = ''
+            self._listener('check')
+        self.kinematics.resolve_profiles(request, lambda effective, error: self._post(
+            lambda: reply(effective, error)))
+
+    def run_check(self, number: int, settings: plan_check.CheckSettings) -> None:
+        record = self.history.get(number)
+        if record is None or record.view.check_base is None or record.view.checking \
+                or not record.result.successful:
+            return
+        result = record.view.result
+        try:
+            profile = plan_check.with_settings(record.view.check_base, settings)
+        except ValueError as error:
+            record.view.check = PlanCheck(settings, result.joint_names, error=str(error))
+            self._listener('check')
+            return
+        record.view.checking = True
+        self._listener('check')
+
+        def reply(response, error):
+            record.view.checking = False
+            record.view.check = PlanCheck(settings, result.joint_names, response, error or '')
+            self._say(f'plan #{number}: check ' + (f'failed: {error}' if error
+                      else f'found {response.total_contacts} contact(s)'))
+            self._listener('check')
+        self.kinematics.check_trajectory(
+            record.sent.group, result.joint_names, result.points, profile,
+            lambda response, error: self._post(lambda: reply(response, error)))
+
+    def show_contact_pose(self, joint_names: Sequence[str], positions: Sequence[float]) -> None:
+        group = self.group
+        if group is None or not set(group.joint_names) <= set(joint_names):
+            return
+        values = dict(zip(joint_names, positions))
+        self._ghost_for(group.joint_names, [values[n] for n in group.joint_names], False, GHOST_CONTACT,
+                        ghost_colors.ORANGE)
+
+    def hide_contact_pose(self) -> None:
+        self.ghosts.clear(GHOST_CONTACT)
 
     def show_record(self, number: int) -> None:
         """Preview an earlier plan of this session. Nothing is sent to the Workbench or the robot."""

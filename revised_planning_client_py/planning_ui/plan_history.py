@@ -42,6 +42,11 @@ class PlanView:
     targets: list = field(default_factory=list)
     limits: dict = field(default_factory=dict)             # joint -> JointLimit when planned
     scene: Any = None            # SceneStamp it was planned in; None when not known
+    check_base: Any = None       # the resolved ContactCheckProfile of the plan, once read
+    check: Any = None            # the last plan check (session.PlanCheck)
+    checking: bool = False
+    check_error: str = ''        # why the settings could not be read
+    check_asked: bool = False
 
 
 @dataclass
@@ -58,6 +63,7 @@ class PlanInput:
     working_frame: str
     start: Tuple[float, ...]
     label: str = ''
+    group: str = ''
 
     @classmethod
     def of(cls, program: Program, profiles: Spec, profiles_edited: bool, working_frame: str,
@@ -65,7 +71,7 @@ class PlanInput:
         moves = tuple(MoveSnapshot(name, move.target, move.move_type, move.profile)
                       for name, move in zip(program.labels(), program.moves))
         return cls(program.pipeline, program.ik_solver, program.profile, moves, unshared(profiles),
-                   program.profiles_file, profiles_edited, working_frame, tuple(start), label)
+                   program.profiles_file, profiles_edited, working_frame, tuple(start), label, program.group)
 
 
 @dataclass

@@ -12,7 +12,7 @@ from typing import Callable, Dict, Optional, Sequence, Tuple
 
 from geometry_msgs.msg import Pose as PoseMsg
 from tesseract_planning_kinematics_msgs.srv import (
-    ComputeFK, ComputeIK, GetKinematicsInfo, GetLinkVisuals, ResolveProfiles)
+    CheckTrajectory, ComputeFK, ComputeIK, GetKinematicsInfo, GetLinkVisuals, ResolveProfiles)
 
 from revised_planning_client_py.planning_ui.ik_choice import Contact, Solution
 from revised_planning_client_py.planning_ui.model import Pose
@@ -20,6 +20,7 @@ from revised_planning_client_py.planning_ui.model import Pose
 Done = Callable[[object, Optional[str]], None]
 TIMEOUT = 4.0       # s to wait for a reply
 ATTEMPTS = 3
+CHECK_TIMEOUT = 60.0  # s for a trajectory check, which can take long with short segments; asked once
 CHECK_PERIOD = 0.5  # s between looks for late replies
 MAX_IN_FLIGHT = 8   # unanswered requests per service: its queue holds 10 and drops the rest
 
@@ -115,6 +116,7 @@ class KinematicsClient:
         self._ik = node.create_client(ComputeIK, f'{namespace}/compute_ik')
         self._visuals = node.create_client(GetLinkVisuals, f'{namespace}/get_link_visuals')
         self._profiles = node.create_client(ResolveProfiles, f'{namespace}/resolve_profiles')
+        self._check = node.create_client(CheckTrajectory, f'{namespace}/check_trajectory')
         self.namespace = namespace
         self._waiting = {}  # future -> (deadline, client, request, convert, done, attempt)
         self._held = {}     # client -> requests not sent yet
@@ -125,7 +127,10 @@ class KinematicsClient:
     def ready(self) -> bool:
         return self._info.service_is_ready()
 
-    def _call(self, client, request, convert, done: Done, attempt: int = 1) -> None:
+    def _call(self, client, request, convert, done: Done, attempt: int = 1, timeout: Optional[float] = None,
+              attempts: Optional[int] = None) -> None:
+        timeout = TIMEOUT if timeout is None else timeout
+        attempts = ATTEMPTS if attempts is None else attempts
         if not client.service_is_ready():
             done(None, f'the kinematics service {client.srv_name} is not available')
             return
@@ -151,7 +156,8 @@ class KinematicsClient:
         def send():
             future = client.call_async(request)
             with self._lock:
-                self._waiting[future] = (time.monotonic() + TIMEOUT, client, request, convert, done, attempt)
+                self._waiting[future] = (time.monotonic() + timeout, client, request, convert, done, attempt,
+                                         timeout, attempts)
             future.add_done_callback(finished)
 
         with self._lock:
@@ -177,14 +183,14 @@ class KinematicsClient:
             late = [(future, entry) for future, entry in self._waiting.items() if now >= entry[0]]
             for future, _ in late:
                 del self._waiting[future]
-        for future, (_, client, request, convert, done, attempt) in late:
+        for future, (_, client, request, convert, done, attempt, timeout, attempts) in late:
             client.remove_pending_request(future)
             self._free(client)
-            if attempt < ATTEMPTS:
+            if attempt < attempts:
                 self._node.get_logger().warning(f'no reply from {client.srv_name}: asking again')
-                self._call(client, request, convert, done, attempt + 1)
+                self._call(client, request, convert, done, attempt + 1, timeout, attempts)
             else:
-                done(None, f'no reply from {client.srv_name} after {ATTEMPTS} tries')
+                done(None, f'no reply from {client.srv_name} after {attempts} tries')
 
     def info(self, done: Done) -> None:
         def convert(r):
@@ -235,6 +241,17 @@ class KinematicsClient:
                        'server image')
             return
         self._call(self._profiles, ResolveProfiles.Request(profiles=profiles), lambda r: r.effective, done)
+
+    def check_trajectory(self, group: str, joint_names: Sequence[str], states: Sequence[Sequence[float]],
+                         profile, done: Done) -> None:
+        """Tesseract's checkTrajectory with a ContactCheckProfile message; ``done`` gets the response."""
+        if not self._check.service_is_ready():
+            done(None, 'the kinematics service cannot check trajectories: recreate it from the current '
+                       'server image')
+            return
+        request = CheckTrajectory.Request(group=group, joint_names=list(joint_names), profile=profile,
+                                          positions=[float(v) for state in states for v in state])
+        self._call(self._check, request, lambda r: r, done, timeout=CHECK_TIMEOUT, attempts=1)
 
     def visuals(self, link_names: Sequence[str], done: Done) -> None:
         def convert(r):

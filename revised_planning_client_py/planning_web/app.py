@@ -185,6 +185,8 @@ class WebApp:
             self.profiles.refresh()
         elif event == 'planning':
             self.plan_panel.refresh_planning()
+        elif event == 'check':
+            self.plan_panel.checks.refresh()
         elif event == 'execution':
             self.plan_panel.refresh_execution()
         elif event == 'executed':

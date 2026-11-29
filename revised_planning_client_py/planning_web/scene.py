@@ -129,6 +129,7 @@ def _safe(name: str) -> str:
 COLORS = {  # namespace colour of the ghosts (RGB 0-255), opacity
     'preview': ((40, 220, 70), 0.55),
     'planned': ((60, 130, 255), 0.5),
+    'contact': ((255, 140, 0), 0.6),
 }
 RED = (240, 40, 40)
 

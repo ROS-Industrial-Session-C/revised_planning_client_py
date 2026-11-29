@@ -29,6 +29,7 @@ class PlanResult:
     task_times: str = ''
     shown_in_workbench: bool = False
     cancelled: bool = False
+    dotgraph: str = ''            # the Task Composer graph of the run
 
 
 Done = Callable[[PlanResult], None]
@@ -114,7 +115,8 @@ class PlannerClient:
             times = task_report.format_times(tasks)
             if not response.successful:
                 reason = task_report.failure_reason(tasks)
-                done(PlanResult(False, (reason + '; ' if reason else '') + response.status_string, task_times=times))
+                done(PlanResult(False, (reason + '; ' if reason else '') + response.status_string, task_times=times,
+                                dotgraph=response.dotgraph))
                 return
             trajectory = response.trajectory
             result = PlanResult(
@@ -123,7 +125,7 @@ class PlannerClient:
                 tuple(trajectory.joint_names),
                 tuple(tuple(p.positions) for p in trajectory.points),
                 tuple(_seconds(p.time_from_start) for p in trajectory.points),
-                times)
+                times, dotgraph=response.dotgraph)
             self._show(response, label, result, done)
 
         self._run(lambda: self._action.send_goal_async(goal, feedback_callback=feedback).add_done_callback(accepted))

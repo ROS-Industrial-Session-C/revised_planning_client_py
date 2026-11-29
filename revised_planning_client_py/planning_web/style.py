@@ -29,6 +29,8 @@ div:has(> .mantine-Flex-root > div > .mantine-Text-root > label) { padding-botto
 /* Tables (pair_margins): compact. */
 .mantine-Table-table { font-size: 0.8rem !important; margin-bottom: 0.4em; }
 .mantine-Table-th, .mantine-Table-td { padding: 0.15em 0.45em !important; overflow-wrap: anywhere; }
+/* A dialog with a drawing in it: wide. */
+.mantine-Modal-content:has(.wide-dialog) { flex: 0 0 min(92vw, 80em) !important; }
 </style>'''
 
 PROFILES_TAB_MARK = '<span class="profiles-tab"></span>'  # draws nothing; the rules look for it

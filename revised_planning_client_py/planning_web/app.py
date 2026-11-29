@@ -18,6 +18,7 @@ from revised_planning_client_py.planning_web.plan_panel import PlanPanel
 from revised_planning_client_py.planning_web.profiles_panel import ProfilesPanel
 from revised_planning_client_py.planning_web.program_tab import ProgramTab
 from revised_planning_client_py.planning_web.scene import MeshLibrary, RobotLayer, ViserGhosts
+from revised_planning_client_py.planning_web.scene_panel import ScenePanel
 from revised_planning_client_py.planning_web.style import STYLE
 
 SCENE_PERIOD = 0.25   # s between updates of the live robot
@@ -66,6 +67,8 @@ class WebApp:
         with tabs.add_tab('Profiles'):
             self.profiles = ProfilesPanel(server, s, self.post, self._guarded, self._notify,
                                           lambda: self.geometry_links)
+        with tabs.add_tab('Scene'):
+            self.scene_panel = ScenePanel(server, s, self.post, self._guarded, self._notify, self.link_poses)
         self.waypoint_info = self.program_tab.waypoint_info
 
         @self.camera_btn.on_click
@@ -113,6 +116,7 @@ class WebApp:
             self._update_scene()
         self.plan_panel.tick(now)
         self.profiles.tick(now)
+        self.scene_panel.tick()
 
     # ------------------------------------------------------------------
     # Live scene: every link of the environment at the robot's current joints
@@ -137,6 +141,7 @@ class WebApp:
                     return
                 self._status('drawing the 3D scene: the page answers again in a few seconds…')
                 self.scene.set_visuals(result)
+                self.scene.tint(o.name for o in s.scene_objects)
                 self.geometry_links = {visual.link_name for visual in result}
                 self._status(self.session.status)
                 self.profiles.refresh()
@@ -185,6 +190,9 @@ class WebApp:
             self.profiles.refresh()
         elif event == 'planning':
             self.plan_panel.refresh_planning()
+        elif event == 'scene':
+            self.scene.tint(o.name for o in self.session.scene_objects)
+            self.scene_panel.refresh()
         elif event == 'check':
             self.plan_panel.checks.refresh()
         elif event == 'execution':

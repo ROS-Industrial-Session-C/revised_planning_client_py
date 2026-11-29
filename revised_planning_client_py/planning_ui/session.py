@@ -14,7 +14,9 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 from tesseract_msgs.msg import Joint
 from tesseract_msgs.srv import GetEnvironmentInformation
 
-from revised_planning_client_py.planning_ui import execution, ik_choice, plan_check, plan_match, planner_help
+from revised_planning_client_py import scene_commands
+from revised_planning_client_py.planning_ui import (
+    execution, ik_choice, plan_check, plan_match, planner_help, scene_objects)
 from revised_planning_client_py.planning_ui.model import (
     CartesianTarget, JointTarget, Move, NO_TOLERANCE, Pose, Program)
 from revised_planning_client_py.planning_ui.plan_history import (
@@ -114,6 +116,11 @@ class Session:
         self.execution_outcome: Tuple[str, str] = ('', '')   # succeeded/canceled/failed, text
         self._limits_wanted = True
         self._limits_pending = False
+        self.scene_objects: Tuple[scene_objects.SceneObject, ...] = ()
+        self.link_names: Tuple[str, ...] = ()               # every link of the environment
+        self.scene_busy = False                              # a scene change is unanswered
+        self._objects_asked = 0
+        self._objects_wanted = True
         self.program = Program()
         self.selected: Optional[int] = None
         self.preview: Optional[Preview] = None
@@ -191,6 +198,8 @@ class Session:
 
     def _poll_environment(self) -> None:
         self._read_stamp()
+        if self._objects_wanted:
+            self._load_scene_objects()
         if self._limits_wanted:
             self._load_joint_limits()
         if not self.kinematics.ready():
@@ -213,6 +222,7 @@ class Session:
         if old is None or (old.environment_id, old.revision) != (info.environment_id, info.revision):
             self._limits_wanted = True
             self._load_joint_limits()
+            self._load_scene_objects()
         if old is not None and old.environment_id == info.environment_id and \
                 {g.name for g in old.groups} == {g.name for g in info.groups} and old.revision == info.revision:
             return
@@ -233,6 +243,7 @@ class Session:
             self._say(f"connected: '{info.environment_id}', group '{self.program.group}'")
         else:
             self._say(f'the scene changed (revision {info.revision}): previews updated')
+            self._load_visuals()  # an attached object belongs to the moving links
         self._listener('environment')
         self._refresh_all()
 
@@ -251,6 +262,8 @@ class Session:
 
     def _load_visuals(self) -> None:
         group = self.group
+        if group is None:
+            return
         self.kinematics.visuals(group.active_links, lambda visuals, error: self._post(
             lambda: self._visuals_reply(visuals, error)))
 
@@ -770,7 +783,7 @@ class Session:
             outcome = 'cancelled' if result.cancelled else 'failed'
         record = self.history.add(time.strftime('%H:%M:%S'), sent, outcome, result.message,
                                   PlanView(result, limits=dict(self.joint_limits)), current)
-        if result.successful and scene is not None:
+        if scene is not None:  # failed plans too: the scene can be why one failed
             self._confirm_scene(record, scene)
         self.shown_plan = record
         text = f'plan #{record.number}: ' + ('the cancel came too late; ' if cancel_was_late else '') + result.message
@@ -823,6 +836,7 @@ class Session:
             if after is not None and after == before:
                 record.view.scene = before
             self._listener('execution')
+            self._listener('plan')
         self.server_environment.stamp(lambda stamp, error: self._post(lambda: reply(stamp, error)))
 
     # ------------------------------------------------------------------
@@ -988,6 +1002,100 @@ class Session:
 
     def hide_contact_pose(self) -> None:
         self.ghosts.clear(GHOST_CONTACT)
+
+    # ------------------------------------------------------------------
+    # Scene objects (Tesseract environment commands, on the live environment)
+    # ------------------------------------------------------------------
+
+    def _load_scene_objects(self) -> None:
+        service = self.server_environment
+        if not service.ready():
+            self._objects_wanted = True
+            return
+        self._objects_wanted = False
+        self._objects_asked += 1
+        asked = self._objects_asked
+
+        def failed(error):
+            self._objects_wanted = True  # again at the next look at the environment
+            self._say(f'the scene objects could not be read: {error}')
+
+        def with_state(state, error):
+            if asked != self._objects_asked:
+                return
+            if error:
+                failed(error)
+                return
+
+            def with_changes(changes, error):
+                if asked != self._objects_asked:
+                    return
+                if error:
+                    failed(error)
+                    return
+                self.link_names = tuple(state.link_names)
+                self.scene_objects = tuple(scene_objects.find_objects(
+                    changes.commands, state.joints, state.link_names))
+                self._listener('scene')
+            service.changes(1, lambda r, e: self._post(lambda: with_changes(r, e)))
+        request = GetEnvironmentInformation.Request
+        service.info(request.LINK_NAMES | request.JOINT_LIST,
+                     lambda r, e: self._post(lambda: with_state(r, e)))
+
+    def scene_object(self, name: str) -> Optional[scene_objects.SceneObject]:
+        return next((o for o in self.scene_objects if o.name == name), None)
+
+    def add_scene_object(self, name: str, shape: str, size: Sequence[float], parent: str, pose: Pose) -> None:
+        problem = scene_objects.problem(name, shape, size, parent, pose, self.link_names)
+        if problem:
+            raise ValueError(problem)
+        pose = pose.normalized()
+        self._modify_scene(f"add '{name}'", [scene_commands.add_command(
+            name, shape, size, parent, pose.position, pose.orientation)])
+
+    def move_scene_object(self, name: str, pose: Pose) -> None:
+        item = self._known_object(name)
+        problem = scene_objects.pose_problem(pose)
+        if problem:
+            raise ValueError(problem)
+        pose = pose.normalized()
+        self._modify_scene(f"move '{name}'", [scene_commands.move_command(
+            item.joint_name, pose.position, pose.orientation)])
+
+    def remove_scene_object(self, name: str) -> None:
+        self._known_object(name)
+        self._modify_scene(f"remove '{name}'", [scene_commands.remove_command(name)])
+
+    def _known_object(self, name: str) -> scene_objects.SceneObject:
+        item = self.scene_object(name)
+        if item is None:
+            raise ValueError(f"'{name}' is not a scene object (any more)")
+        return item
+
+    def _modify_scene(self, what: str, commands) -> None:
+        if self.environment is None:
+            raise ValueError('not connected to the planning server')
+        if self.scene_busy:
+            raise ValueError('the last scene change is not answered yet')
+        if self.robot_moving():
+            raise ValueError('the scene is not changed while the executor moves the robot')
+        self.scene_busy = True
+        self._say(f'scene: {what}…')
+        self._listener('scene')
+
+        def reply(response, error):
+            self.scene_busy = False
+            if error:
+                self._say(f'scene: {what} failed: {error}')
+            else:
+                self._say(f'scene: {what} done (revision {response.revision})')
+            self.scene_stamp = None  # until read again: no plan is executed on the old one
+            self._read_stamp()
+            self._load_scene_objects()
+            self._poll_environment()
+            self._listener('scene')
+        self.server_environment.modify(self.environment.environment_id, commands,
+                                       lambda r, e: self._post(lambda: reply(r, e)))
 
     def show_record(self, number: int) -> None:
         """Preview an earlier plan of this session. Nothing is sent to the Workbench or the robot."""

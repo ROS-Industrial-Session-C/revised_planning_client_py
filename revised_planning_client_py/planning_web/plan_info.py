@@ -23,6 +23,16 @@ def readable(change: str) -> str:
     return f'**{parts[1]}**, {parts[2]}: ' + (f'{setting}: {what}' if setting else what)
 
 
+def scene_changes(before: PlanRecord, after: PlanRecord) -> list:
+    """The planning scene of the two plans, when it differed."""
+    old, new = before.view.scene, after.view.scene
+    if old is None or new is None or old == new:
+        return []
+    if old.server != new.server:
+        return ['planning scene: the planning server was restarted in between']
+    return [f'planning scene: revision {old.revision} → {new.revision} (changed in between)']
+
+
 class PlanInfo:
     """Under the playback: the reached poses, the comparison and the details of the shown plan."""
 
@@ -125,10 +135,13 @@ class PlanInfo:
         if other is None:
             self.changes_md.content = 'This is the first plan.'
             return
-        changes = input_changes(other.sent, record.sent)
+        changes = scene_changes(other, record) + input_changes(other.sent, record.sent)
         head = f'Plan #{record.number} compared with #{other.number}:'
         if not changes:
-            self.changes_md.content = f'{head} sent the same. A different result comes from the planner itself.'
+            known = other.view.scene is not None and record.view.scene is not None
+            self.changes_md.content = (
+                f'{head} sent the same' + (', in the same scene. A different result comes from the planner '
+                                           'itself.' if known else '. Whether the scene was the same is not known.'))
             return
         listed = '\n'.join(f'- {readable(line)}' for line in changes[:30])
         more = f'\n- … and {len(changes) - 30} more' if len(changes) > 30 else ''

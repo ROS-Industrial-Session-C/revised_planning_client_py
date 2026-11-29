@@ -10,17 +10,15 @@ undone. Modes (parameter modify_scene):
   detach  move the link back under attach_parent_link and drop those allowed collisions
 """
 
-import uuid
-
 import rclpy
 from tesseract_msgs.msg import AllowedCollisionEntry
-from tesseract_msgs.msg import CollisionGeometry
 from tesseract_msgs.msg import EnvironmentCommand
-from tesseract_msgs.msg import Geometry
 from tesseract_msgs.msg import Joint
-from tesseract_msgs.msg import VisualGeometry
 from tesseract_msgs.srv import GetEnvironmentInformation
 from tesseract_msgs.srv import ModifyEnvironment
+
+from revised_planning_client_py import scene_commands
+from revised_planning_client_py.planning_ui.model import Pose
 
 # Mirrors tesseract::environment::ModifyAllowedCollisionsType (the .msg has no constant).
 ACM_ADD = 0
@@ -43,6 +41,9 @@ def main(args=None) -> int:
         size = node.declare_parameter('collision_object_size', [0.2, 0.2, 0.2]).value
         position = node.declare_parameter(
             'collision_object_position', [-0.40, 0.0, 1.10]).value
+        # roll, pitch, yaw (rad) of the object in its parent
+        orientation = node.declare_parameter(
+            'collision_object_orientation', [0.0, 0.0, 0.0]).value
         parent = node.declare_parameter('collision_object_parent', 'world').value
         # true: adding a name that is already in the scene replaces that object
         # instead of failing, so a script can be run again without a remove.
@@ -72,6 +73,9 @@ def main(args=None) -> int:
                 return 1
             if len(position) != 3:
                 logger.error('collision_object_position must contain x, y, and z')
+                return 1
+            if len(orientation) != 3:
+                logger.error('collision_object_orientation must contain roll, pitch, and yaw')
                 return 1
             if not parent:
                 logger.error('collision_object_parent must not be empty')
@@ -116,59 +120,9 @@ def main(args=None) -> int:
             commands.append(command)
 
         if modify_scene == 'add':
-            # Geometry; the server parses the uuid, an empty one aborts it with
-            # boost::bad_lexical_cast
-            geometry = Geometry()
-            geometry.uuid = str(uuid.uuid4())
-            if shape == 'sphere':
-                geometry.type = Geometry.SPHERE
-                geometry.sphere_radius = float(size[0])
-            elif shape == 'cylinder':
-                geometry.type = Geometry.CYLINDER
-                geometry.cylinder_dimensions = [float(value) for value in size]
-            else:
-                geometry.type = Geometry.BOX
-                geometry.box_dimensions = [float(value) for value in size]
-
-            # Visual
-            visual = VisualGeometry()
-            visual.name = f'{name}_visual'
-            visual.origin.orientation.w = 1.0
-            visual.geometry = geometry
-            visual.material.name = f'{name}_material'
-            visual.material.color.r = 1.0
-            visual.material.color.a = 1.0
-
-            # Collision
-            collision = CollisionGeometry()
-            collision.name = f'{name}_collision'
-            collision.origin.orientation.w = 1.0
-            collision.geometry = geometry
-
-            # Link and fixed joint under the parent
-            command = EnvironmentCommand()
-            command.command = EnvironmentCommand.ADD_LINK
-            command.add_link.name = name
-            command.add_link.inertial.origin.orientation.w = 1.0
-            command.add_link.inertial.empty = True
-            command.add_link.visual.append(visual)
-            command.add_link.collision.append(collision)
-            command.add_joint.name = f'joint_{name}'
-            command.add_joint.type = Joint.FIXED
-            command.add_joint.axis = [0.0, 0.0, 1.0]
-            command.add_joint.parent_link_name = parent
-            command.add_joint.child_link_name = name
-            command.add_joint.limits.empty = True
-            command.add_joint.dynamics.empty = True
-            command.add_joint.safety.empty = True
-            command.add_joint.calibration.empty = True
-            command.add_joint.mimic.empty = True
-            command.add_joint.parent_to_joint_origin_transform.position.x = float(position[0])
-            command.add_joint.parent_to_joint_origin_transform.position.y = float(position[1])
-            command.add_joint.parent_to_joint_origin_transform.position.z = float(position[2])
-            command.add_joint.parent_to_joint_origin_transform.orientation.w = 1.0
-            command.add_replace_allowed = replace
-            commands.append(command)
+            commands.append(scene_commands.add_command(
+                name, shape, size, parent, position,
+                Pose.from_rpy((0.0, 0.0, 0.0), *orientation).orientation, replace))
 
         if modify_scene == 'attach':
             # Move the link under the parent; the new joint needs a fresh name, the old

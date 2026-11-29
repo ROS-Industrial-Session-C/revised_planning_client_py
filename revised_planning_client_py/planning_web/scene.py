@@ -21,6 +21,9 @@ def from_wxyz(position, quaternion) -> Pose:
     return Pose(tuple(float(v) for v in position), (x, y, z, w)).normalized()
 
 
+TINT = (150, 85, 200)  # RGB of the scene objects
+
+
 class MeshLibrary:
     """Loads each mesh file once (.stl, .dae, ...) as a single trimesh."""
 
@@ -61,6 +64,8 @@ class RobotLayer:
         self._opacity = opacity
         self._frames: Dict[str, object] = {}
         self._meshes: Dict[str, List[object]] = {}
+        self._made_of: Dict[str, List[tuple]] = {}  # link -> (visual, mesh) of its drawn nodes
+        self._tinted: set = set()
         self.visible = True
 
     def set_visuals(self, visuals: Iterable[Visual]) -> None:
@@ -78,17 +83,36 @@ class RobotLayer:
             if link not in self._frames:
                 self._frames[link] = self._server.scene.add_frame(
                     f'{self._root}/{_safe(link)}', show_axes=False, visible=False)
-            name = f'{self._root}/{_safe(link)}/m{len(self._meshes.get(link, []))}'
-            origin = visual.origin
-            if self._color is None:
-                handle = self._server.scene.add_mesh_trimesh(
-                    name, mesh, position=origin.position, wxyz=wxyz(origin))
-            else:
-                handle = self._server.scene.add_mesh_simple(
-                    name, np.asarray(mesh.vertices, dtype=np.float32), np.asarray(mesh.faces, dtype=np.uint32),
-                    color=self._color, opacity=self._opacity, position=origin.position, wxyz=wxyz(origin),
-                    cast_shadow=False, receive_shadow=False)
-            self._meshes.setdefault(link, []).append(handle)
+            self._made_of.setdefault(link, []).append((visual, mesh))
+            self._meshes.setdefault(link, []).append(
+                self._add(link, len(self._meshes.get(link, [])), visual, mesh))
+
+    def _add(self, link: str, number: int, visual: Visual, mesh):
+        name = f'{self._root}/{_safe(link)}/m{number}'
+        origin = visual.origin
+        vertices, faces = np.asarray(mesh.vertices, dtype=np.float32), np.asarray(mesh.faces, dtype=np.uint32)
+        if self._color is None:
+            if link in self._tinted:  # not trimesh colours: they need scipy, which the image lacks
+                return self._server.scene.add_mesh_simple(
+                    name, vertices, faces, color=TINT, flat_shading=True, position=origin.position,
+                    wxyz=wxyz(origin))
+            return self._server.scene.add_mesh_trimesh(
+                name, mesh, position=origin.position, wxyz=wxyz(origin))
+        return self._server.scene.add_mesh_simple(
+            name, vertices, faces, color=self._color, opacity=self._opacity, position=origin.position,
+            wxyz=wxyz(origin), cast_shadow=False, receive_shadow=False)
+
+    def tint(self, links) -> None:
+        """Draw these links in the scene object colour (primitives are grey like much of a cell)."""
+        links = set(links)
+        changed = links ^ self._tinted
+        self._tinted = links
+        for link in changed:
+            if link in self._meshes:
+                for handle in self._meshes[link]:
+                    handle.remove()
+                self._meshes[link] = [self._add(link, number, visual, mesh)
+                                      for number, (visual, mesh) in enumerate(self._made_of[link])]
 
     def show(self, link_names: Sequence[str], link_poses: Sequence[Pose], color=None) -> None:
         if color is not None and self._color is not None and tuple(color) != tuple(self._color):
@@ -118,6 +142,7 @@ class RobotLayer:
             frame.remove()
         self._frames.clear()
         self._meshes.clear()
+        self._made_of.clear()
 
 
 def _safe(name: str) -> str:

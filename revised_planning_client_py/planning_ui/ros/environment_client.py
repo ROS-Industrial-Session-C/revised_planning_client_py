@@ -12,7 +12,7 @@ import threading
 import time
 from typing import Callable, Optional, Sequence, Tuple
 
-from tesseract_msgs.srv import GetEnvironmentInformation, ModifyEnvironment
+from tesseract_msgs.srv import GetEnvironmentChanges, GetEnvironmentInformation, ModifyEnvironment
 
 Done = Callable[[object, Optional[str]], None]
 TIMEOUT = 10.0      # s to wait for a reply
@@ -35,6 +35,7 @@ class EnvironmentClient:
         self._node = node
         self._info = node.create_client(GetEnvironmentInformation, f'/{self.namespace}/get_tesseract_information')
         self._modify = node.create_client(ModifyEnvironment, f'/{self.namespace}/modify_tesseract')
+        self._changes = node.create_client(GetEnvironmentChanges, f'/{self.namespace}/get_tesseract_changes')
         self._waiting = {}  # future -> (deadline, client, done)
         self._lock = threading.Lock()
         node.create_timer(CHECK_PERIOD, self._expire)
@@ -45,6 +46,10 @@ class EnvironmentClient:
     def info(self, flags: int, done: Done) -> None:
         """``flags``: GetEnvironmentInformation.Request constants, or-ed; 0 gives id and revision."""
         self._call(self._info, GetEnvironmentInformation.Request(flags=flags), done)
+
+    def changes(self, revision: int, done: Done) -> None:
+        """The commands applied after the first ``revision`` ones (the first is the URDF's)."""
+        self._call(self._changes, GetEnvironmentChanges.Request(revision=revision), done)
 
     def stamp(self, done: Done) -> None:
         """``done(SceneStamp, error)``. Without the environment topic a restart of the server

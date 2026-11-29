@@ -136,6 +136,10 @@ ros2 run revised_planning_client_py modify_scene_client --ros-args \
   -p modify_scene:=remove -p collision_object_name:=collision-obstacle
 ```
 
+`collision_object_orientation` (roll, pitch, yaw in rad, in the parent; default 0, 0, 0) turns an
+added object. The planning web UI's **Scene** tab adds, moves and removes the same kind of objects and
+reads and writes `scenes/*.yaml` (see [WEB.md](docs/planning_ui/WEB.md#scene)).
+
 ## 4. Trajectory executor
 
 ```bash

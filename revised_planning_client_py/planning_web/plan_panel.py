@@ -255,6 +255,7 @@ class PlanPanel:
 
     def refresh_execution(self) -> None:
         self.execute.refresh()
+        self.checks.refresh_notes()
         # Not while planning: the button is then the planning's.
         if not self._session.planning:
             self.plan_btn.disabled = self._session.robot_moving()

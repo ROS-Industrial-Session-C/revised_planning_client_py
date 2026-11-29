@@ -68,6 +68,7 @@ CANCEL_RETRY = 2.0            # s between cancel requests for a motion whose sta
 GOAL_GONE_AFTER = 2.0         # s to wait for a result after the controller said it has no such goal
 NEVER_ACCEPTED_AFTER = 10.0   # s after losing a controller that never accepted the goal
 SHUTDOWN_CANCEL = 3.0         # s to wait for the controller to stop before this node ends
+RESULT_DELIVERY = 0.5         # s after that to send the client its result
 
 SUCCEEDED, CANCELED, FAILED = 'succeeded', 'canceled', 'failed'
 UR_IO_CONTROLLER = 'ur_controllers/GPIOController'  # publishes robot_program_running and the modes
@@ -688,9 +689,14 @@ def main(args=None) -> int:
         return 0
     finally:
         # Also after an error in a callback: a motion does not end with this node.
-        if node is not None and executor is not None and rclpy.ok():
+        if node is not None and executor is not None and rclpy.ok() and node.stop_for_shutdown():
             end = time.monotonic() + SHUTDOWN_CANCEL
-            while node.stop_for_shutdown() and time.monotonic() < end:
+            delivered_at = None  # a little longer than the motion: the client gets its result
+            while time.monotonic() < end:
+                if not node.stop_for_shutdown():
+                    delivered_at = delivered_at or time.monotonic() + RESULT_DELIVERY
+                    if time.monotonic() > delivered_at:
+                        break
                 try:
                     executor.spin_once(timeout_sec=0.05)
                 except Exception as error:  # noqa: BLE001

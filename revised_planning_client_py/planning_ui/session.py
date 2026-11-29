@@ -61,6 +61,7 @@ class PlanCheck:
     joint_names: Tuple[str, ...]        # of the contacts' states
     response: object = None             # CheckTrajectory.Response
     error: str = ''
+    stamp: Optional[SceneStamp] = None  # the planning server's scene when it was run
 
 
 @dataclass
@@ -119,8 +120,11 @@ class Session:
         self.scene_objects: Tuple[scene_objects.SceneObject, ...] = ()
         self.link_names: Tuple[str, ...] = ()               # every link of the environment
         self.scene_busy = False                              # a scene change is unanswered
-        self._objects_asked = 0
+        self.objects_stamp: Optional[SceneStamp] = None      # the scene the object list shows
+        self._objects_loading = False
         self._objects_wanted = True
+        self._scene_epoch = 0                                # grows with every change sent
+        self.server_ids: Tuple[str, ...] = ()                # of the planning server last seen
         self.program = Program()
         self.selected: Optional[int] = None
         self.preview: Optional[Preview] = None
@@ -190,10 +194,17 @@ class Session:
             self.scene_stamp = None
             return
         self._stamp_pending = True
+        epoch = self._scene_epoch
 
         def reply(stamp, _error):
+            if epoch != self._scene_epoch:
+                return  # asked before a change of this page: it may show the scene before it
             self._stamp_pending = False
             self.scene_stamp = stamp
+            if stamp is not None:
+                self.server_ids = stamp.server
+                if stamp != self.objects_stamp:
+                    self._load_scene_objects()
         self.server_environment.stamp(lambda stamp, error: self._post(lambda: reply(stamp, error)))
 
     def _poll_environment(self) -> None:
@@ -852,6 +863,8 @@ class Session:
         """Why ``record`` cannot be executed now, or ''."""
         if self.execution is not None:
             return f'plan #{self.execution.number} is being executed'
+        if self.scene_busy:
+            return 'a scene change is pending'
         environment_id = self.environment.environment_id if self.environment else ''
         now = time.monotonic()
         ages = {name: now - when for name, when in self._joint_times.items()}
@@ -867,14 +880,18 @@ class Session:
             return
         # Claimed at once: a second press is refused while the scene is read.
         claim = self.execution = execution.Execution(number, record.duration, time.monotonic())
+        epoch = self._scene_epoch
         self._listener('execution')
 
         def checked(stamp, error):
             if self.execution is not claim:
                 return
             self.execution = None
-            self.scene_stamp = stamp
-            why = error or self.execution_blocker(record)
+            if epoch == self._scene_epoch:
+                self.scene_stamp = stamp
+                why = error or self.execution_blocker(record)
+            else:
+                why = 'the scene was changed while Execute was checking'
             if claim.cancelling:
                 self._end_execution('canceled', f'plan #{number}: cancelled before it was sent')
                 return
@@ -957,15 +974,22 @@ class Session:
             return
 
         def reply(effective, error):
-            if error:
+            if error:  # not asked again by itself: Run check asks again
                 record.view.check_error = f"The plan's contact check settings could not be read: {error}"
-                record.view.check_asked = False
             else:
                 record.view.check_base = effective.entries[0].profile.contact_check[0]
                 record.view.check_error = ''
             self._listener('check')
         self.kinematics.resolve_profiles(request, lambda effective, error: self._post(
             lambda: reply(effective, error)))
+
+    def retry_check_settings(self, number: int) -> None:
+        record = self.history.get(number)
+        if record is not None and record.view.check_base is None and record.view.check_error:
+            record.view.check_asked = False
+            record.view.check_error = ''
+            self.load_check_settings(number)
+            self._listener('check')
 
     def run_check(self, number: int, settings: plan_check.CheckSettings) -> None:
         record = self.history.get(number)
@@ -981,10 +1005,11 @@ class Session:
             return
         record.view.checking = True
         self._listener('check')
+        stamp = self.scene_stamp
 
         def reply(response, error):
             record.view.checking = False
-            record.view.check = PlanCheck(settings, result.joint_names, response, error or '')
+            record.view.check = PlanCheck(settings, result.joint_names, response, error or '', stamp)
             self._say(f'plan #{number}: check ' + (f'failed: {error}' if error
                       else f'found {response.total_contacts} contact(s)'))
             self._listener('check')
@@ -1008,39 +1033,47 @@ class Session:
     # ------------------------------------------------------------------
 
     def _load_scene_objects(self) -> None:
+        """The object list, and the scene it belongs to (``objects_stamp``)."""
         service = self.server_environment
-        if not service.ready():
+        if self._objects_loading or not service.ready():
             self._objects_wanted = True
             return
         self._objects_wanted = False
-        self._objects_asked += 1
-        asked = self._objects_asked
+        self._objects_loading = True
 
         def failed(error):
+            self._objects_loading = False
             self._objects_wanted = True  # again at the next look at the environment
             self._say(f'the scene objects could not be read: {error}')
 
-        def with_state(state, error):
-            if asked != self._objects_asked:
-                return
+        def with_stamp(stamp, error):
             if error:
                 failed(error)
                 return
 
-            def with_changes(changes, error):
-                if asked != self._objects_asked:
-                    return
+            def with_state(state, error):
                 if error:
                     failed(error)
                     return
-                self.link_names = tuple(state.link_names)
-                self.scene_objects = tuple(scene_objects.find_objects(
-                    changes.commands, state.joints, state.link_names))
-                self._listener('scene')
-            service.changes(1, lambda r, e: self._post(lambda: with_changes(r, e)))
-        request = GetEnvironmentInformation.Request
-        service.info(request.LINK_NAMES | request.JOINT_LIST,
-                     lambda r, e: self._post(lambda: with_state(r, e)))
+
+                def with_changes(changes, error):
+                    if error:
+                        failed(error)
+                        return
+                    self._objects_loading = False
+                    if not stamp.revision == state.revision == changes.revision:
+                        self._objects_wanted = True  # it changed while it was read
+                        return
+                    self.objects_stamp = stamp
+                    self.link_names = tuple(state.link_names)
+                    self.scene_objects = tuple(scene_objects.find_objects(
+                        changes.commands, state.joints, state.link_names))
+                    self._listener('scene')
+                service.changes(1, lambda r, e: self._post(lambda: with_changes(r, e)))
+            request = GetEnvironmentInformation.Request
+            service.info(request.LINK_NAMES | request.JOINT_LIST,
+                         lambda r, e: self._post(lambda: with_state(r, e)))
+        service.stamp(lambda stamp, error: self._post(lambda: with_stamp(stamp, error)))
 
     def scene_object(self, name: str) -> Optional[scene_objects.SceneObject]:
         return next((o for o in self.scene_objects if o.name == name), None)
@@ -1079,22 +1112,32 @@ class Session:
             raise ValueError('the last scene change is not answered yet')
         if self.robot_moving():
             raise ValueError('the scene is not changed while the executor moves the robot')
+        shown = self.objects_stamp
+        if shown is None or shown != self.scene_stamp:
+            raise ValueError('the object list is not that of the scene now: wait until it is updated, and '
+                             'check it again')
         self.scene_busy = True
+        self._scene_epoch += 1
+        self.scene_stamp = None  # until read again: no plan is executed while the scene changes
+        self._stamp_pending = False
         self._say(f'scene: {what}…')
         self._listener('scene')
 
         def reply(response, error):
             self.scene_busy = False
             if error:
-                self._say(f'scene: {what} failed: {error}')
+                self._say(f'scene: {what} failed: {error} (the scene may have changed meanwhile)')
             else:
                 self._say(f'scene: {what} done (revision {response.revision})')
-            self.scene_stamp = None  # until read again: no plan is executed on the old one
+            self._scene_epoch += 1
+            self._stamp_pending = False
+            self.scene_stamp = None
+            self.objects_stamp = None
             self._read_stamp()
             self._load_scene_objects()
             self._poll_environment()
             self._listener('scene')
-        self.server_environment.modify(self.environment.environment_id, commands,
+        self.server_environment.modify(shown.environment_id, shown.revision, commands,
                                        lambda r, e: self._post(lambda: reply(r, e)))
 
     def show_record(self, number: int) -> None:

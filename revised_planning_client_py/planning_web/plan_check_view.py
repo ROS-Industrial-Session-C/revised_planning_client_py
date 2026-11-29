@@ -11,15 +11,16 @@ NONE = '—'
 POINT_COLOR = (230, 40, 40)
 
 
-def result_text(check, scene_changed: bool) -> str:
+def result_text(check, plan_scene, now_stamp) -> str:
     """Markdown of one finished check (a PlanCheck of the session)."""
     if check.error:
         return f'**The check failed:** {check.error}'
     response = check.response
     text = (f'Checked with `{check.settings.check_type}` in the scene as it was then (revision '
             f'{response.revision}).')
-    if scene_changed:
-        text += ' **That is not the scene this plan was made in.**'
+    notes = plan_check.scene_notes(response, check.stamp, plan_scene, now_stamp)
+    if notes:
+        text += ' ' + ' '.join(notes)
     shown = len(response.contacts)
     text += f'\n\n**{response.total_contacts} contact(s)** reported by Tesseract'
     if shown < response.total_contacts:
@@ -74,6 +75,9 @@ class PlanCheckView:
 
     def run(self) -> None:
         record = self._session.shown_plan
+        if record is not None and record.view.check_base is None:
+            self._session.retry_check_settings(record.number)
+            return
         if record is None or self._form_of is not record:
             return
         settings = plan_check.CheckSettings(self.type_dd.value, float(self.segment_nr.value),
@@ -105,15 +109,25 @@ class PlanCheckView:
         elif view.check_base is None:
             self._form_of = None
             self.settings_md.content = view.check_error or "*Reading the plan's contact check settings…*"
-        self.run_btn.disabled = self._form_of is not record or view.checking
+        retry = view.check_base is None and bool(view.check_error)
+        self.run_btn.disabled = (self._form_of is not record and not retry) or view.checking
         self.run_btn.label = 'Checking…' if view.checking else 'Run check'
         self._show_check(record, view.check)
 
+    def refresh_notes(self) -> None:
+        """The warnings about the scene follow it."""
+        record = self._session.shown_plan
+        if record is not None and record.view.check is not None:
+            self._show_text(record, record.view.check)
+
+    def _show_text(self, record, check) -> None:
+        text = '' if record is None or check is None else result_text(
+            check, record.view.scene, self._session.scene_stamp)
+        if self.result_md.content != text:
+            self.result_md.content = text
+
     def _show_check(self, record, check) -> None:
-        changed = False
-        if record is not None and check is not None and check.response is not None:
-            changed = record.view.scene is None or record.view.scene.revision != check.response.revision
-        self.result_md.content = '' if check is None else result_text(check, changed)
+        self._show_text(record, check)
         if check is self._result_of:
             return
         self._result_of = check

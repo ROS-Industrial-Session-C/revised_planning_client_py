@@ -68,10 +68,11 @@ class EnvironmentClient:
             done(SceneStamp(response.id, response.revision, publishers), None)
         self.info(0, replied)
 
-    def modify(self, environment_id: str, commands: Sequence, done: Done) -> None:
-        """Apply ``commands`` on top of the current revision. The environment stops at the first
-        command it rejects; the ones before it stay applied."""
-        request = ModifyEnvironment.Request(id=environment_id, append=True, commands=list(commands))
+    def modify(self, environment_id: str, revision: int, commands: Sequence, done: Done) -> None:
+        """Apply ``commands`` to the environment at ``revision``: refused when it has changed since.
+        The environment stops at the first command it rejects; the ones before it stay applied."""
+        request = ModifyEnvironment.Request(id=environment_id, revision=revision, append=False,
+                                            commands=list(commands))
         self._call(self._modify, request, done)
 
     def _call(self, client, request, done: Done) -> None:

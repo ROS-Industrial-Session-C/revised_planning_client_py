@@ -51,6 +51,7 @@ class ScenePanel:
         self._handle = None
         self._handle_of = None   # (object, pose of its parent) the handle was placed for
         self._dragging = False
+        self._drag_item: Optional[scene_objects.SceneObject] = None  # what the drag started on
         self._build()
 
     def _build(self) -> None:
@@ -176,12 +177,14 @@ class ScenePanel:
             self._remove_handle()
             return
         if self._dragging:
-            return
+            if self._drag_item is not None and self._drag_item.name == item.name:
+                return
+            self._remove_handle()  # another object was chosen: the drag is off
         world = compose(parent, item.pose)
         if self._handle is None:
             self._handle = self._server.scene.add_transform_controls(
                 '/scene_object_handle', scale=HANDLE_SCALE, position=world.position, wxyz=wxyz(world))
-            self._handle.on_drag_start(lambda _event: setattr(self, '_dragging', True))
+            self._handle.on_drag_start(lambda _event: self._drag_started())
             self._handle.on_drag_end(lambda _event: self._post(lambda: self._guarded(self._dragged)))
         else:
             self._handle.position = world.position
@@ -194,14 +197,24 @@ class ScenePanel:
         self._handle = None
         self._handle_of = None
         self._dragging = False
+        self._drag_item = None
+
+    def _drag_started(self) -> None:
+        self._drag_item = self._handle_of[0] if self._handle_of else None
+        self._dragging = True
 
     def _dragged(self) -> None:
         """One command when the handle is let go, not one per mouse movement."""
+        started_on, self._drag_item = self._drag_item, None
         self._dragging = False
         item = self.selected()
         parent = self._link_poses.get(item.parent) if item is not None else None
         if self._handle is None or parent is None or not self.edit_cb.value:
             return
+        if item != started_on:  # another object, or this one was changed by someone meanwhile
+            self._handle_of = None
+            self._place_handle()
+            raise ValueError('the object changed while it was dragged: nothing was moved')
         world = from_wxyz(self._handle.position, self._handle.wxyz)
         try:
             self._session.move_scene_object(item.name, compose(inverse(parent), world))
@@ -252,9 +265,16 @@ class ScenePanel:
             if not pressed:
                 pressed.append(True)
                 modal.close()
-                self._post(lambda: self._guarded(lambda: self._session.remove_scene_object(item.name)))
+                self._post(lambda: self._guarded(lambda: self.remove_confirmed(item)))
 
         back.on_click(lambda _event: modal.close())
+
+    def remove_confirmed(self, asked: scene_objects.SceneObject) -> None:
+        """Only what the question showed is removed, and only while editing is on."""
+        self._editing()
+        if self._session.scene_object(asked.name) != asked:
+            raise ValueError(f"'{asked.name}' changed since the question was asked: check it, and remove it again")
+        self._session.remove_scene_object(asked.name)
 
     # ------------------------------------------------------------------
     # Files

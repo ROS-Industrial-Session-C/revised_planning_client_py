@@ -129,8 +129,10 @@ class WebApp:
         if group is None or positions is None:
             return
         env = s.environment
-        if self._scene_environment != (env.environment_id, env.revision):
-            self._scene_environment = (env.environment_id, env.revision)
+        # A restarted planning server can come back with the same revision and other objects.
+        drawn = (env.environment_id, env.revision, s.server_ids)
+        if self._scene_environment != drawn:
+            self._scene_environment = drawn
             self._scene_busy = True
 
             def visuals(result, error):

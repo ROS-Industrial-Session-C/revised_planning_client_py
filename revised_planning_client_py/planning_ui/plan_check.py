@@ -74,6 +74,25 @@ def _name(value: int, prefix: str, names: Sequence[str]) -> str:
     raise ValueError(f'unknown {prefix} value {value}')
 
 
+def scene_notes(response, run_stamp, plan_scene, now_stamp) -> List[str]:
+    """What has to be said about the scene a check looked at. ``response``: environment_id and
+    revision checked (the kinematics service's copy); the stamps are the planning server's: when
+    the check was run, when the plan was made, and now. Any of the three may be None."""
+    notes = []
+    if plan_scene is None or run_stamp is None:
+        notes.append('Whether this is the scene the plan was made in is not known.')
+    elif (run_stamp != plan_scene
+          or (response.environment_id, response.revision) != (plan_scene.environment_id, plan_scene.revision)):
+        notes.append('**That is not the scene this plan was made in.**')
+    if run_stamp is not None and (response.environment_id, response.revision) != (
+            run_stamp.environment_id, run_stamp.revision):
+        notes.append(f'**The checked copy was not up to date with the planning server (server revision '
+                     f'{run_stamp.revision}, checked {response.revision}): run the check again.**')
+    if run_stamp is not None and now_stamp is not None and now_stamp != run_stamp:
+        notes.append('**The scene or the planning server changed since this check: run it again.**')
+    return notes
+
+
 def step_text(contact) -> str:
     """As Tesseract's summary writes it: step with the substep as the decimal."""
     value = contact.step + (contact.substep / contact.substeps if contact.substeps > 0 else 0.0)

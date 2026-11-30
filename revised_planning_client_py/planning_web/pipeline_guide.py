@@ -20,7 +20,7 @@ class Card:
 _RANDOM = 'No: OMPL samples at random.'
 _SAME = 'Yes in a test: three runs of the same program gave the same trajectory.'
 # "In a test": simple_ur_cell, two LINEAR moves of 0.3 and 0.2 m, Tesseract default profiles,
-# three runs per pipeline (docs/planning_ui/DEVELOPMENT_LOG.md).
+# three runs per pipeline.
 _LINE_KEPT = ('MinLengthTask adds Cartesian waypoints on the straight line and {} holds the tool on it '
               'there. In a test the tool stayed within 3 mm of the line, between the waypoints too.')
 _LINE_OMPL = ('Not recommended: OMPL does not keep the tool on the line between the added waypoints. In a test '

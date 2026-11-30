@@ -1,6 +1,6 @@
 """What each typed pipeline does with a Cartesian waypoint, and what the UI should say about it.
 
-From the Tesseract 0.35 sources (see docs/planning_ui/DEVELOPMENT_LOG.md, 2026-11-28):
+From the Tesseract 0.35 sources:
 * TrajOpt (and IFOPT) seed every Cartesian waypoint with the start state; no IK is used, so the
   result is the optimum near the start.
 * OMPL turns a Cartesian goal into all IK solutions of the solver (seed zero), keeps the

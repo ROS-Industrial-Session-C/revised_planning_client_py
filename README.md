@@ -7,8 +7,8 @@ Python clients for the revised Tesseract planning server.
 | `revised_planning_client` | Sends one planning goal (`GetMotionPlan`) and publishes the planned trajectory. |
 | `modify_scene_client` | Adds or removes one object (box, sphere or cylinder) in the server's live environment. |
 | `trajectory_executor` | Runs the latest planned trajectory on the controller when called. |
-| `planning_ui` | Window to build, preview and plan waypoint programs, see [docs/planning_ui/README.md](docs/planning_ui/README.md). Separate code (`planning_ui/`). |
-| `planning_web` | The same in a browser (Viser), see [docs/planning_ui/WEB.md](docs/planning_ui/WEB.md). Separate code (`planning_web/`). |
+| `planning_ui` | Window to build, preview and plan waypoint programs. Separate code (`planning_ui/`). |
+| `planning_web` | Planning UI in a browser (Viser): **start with [docs/README.md](docs/README.md)**. Separate code (`planning_web/`). |
 
 The nodes are independent. The planning client never changes the scene, the modify scene client
 never plans, and the executor only runs what was planned. A scene change goes into the server's **live** environment: it stays for every
@@ -138,7 +138,7 @@ ros2 run revised_planning_client_py modify_scene_client --ros-args \
 
 `collision_object_orientation` (roll, pitch, yaw in rad, in the parent; default 0, 0, 0) turns an
 added object. The planning web UI's **Scene** tab adds, moves and removes the same kind of objects and
-reads and writes `scenes/*.yaml` (see [WEB.md](docs/planning_ui/WEB.md#scene)).
+reads and writes `scenes/*.yaml` (see [docs/README.md](docs/README.md)).
 
 ## 4. Trajectory executor
 

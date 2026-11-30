@@ -101,8 +101,8 @@ are lower-level building blocks that expect prepared task data.
 | `CartesianNPCTask` | `CartesianNPCPipeline` | `CartesianPipeline` without the post-planning contact check. |
 | `FreespaceNPCTask` | `FreespaceNPCPipeline` | `FreespacePipeline` without the post-planning contact check. |
 
-The two `NPC` pipelines above are not part of upstream Tesseract. They come from
-the `feature/npc-pipelines` branch of `ISW-IPA-Collaboration/tesseract_planning`.
+The two `NPC` pipelines above are not part of upstream Tesseract. They are
+defined in the `config/task_composer_plugins.yaml` of `revised_planning_server`.
 
 ### Descartes planners
 

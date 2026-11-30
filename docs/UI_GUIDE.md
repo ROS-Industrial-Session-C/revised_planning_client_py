@@ -1,0 +1,124 @@
+# UI guide
+
+A tour of the planning UI. For setup and start commands, see the [README](README.md).
+
+All pictures show the UR5e cell on the mock robot.
+
+![The page: guide on the left, 3D view, controls on the right](images/overview.png)
+
+## The page
+
+- **Left:** a built-in guide. It also explains each pipeline. Fold it away with `«`.
+- **Middle:** the 3D view. Drag to turn, right-drag to move, scroll to zoom. **Reset camera** goes back.
+- **Right:** **Plan and preview** on top, and the **Program**, **Profiles** and **Scene** tabs below.
+
+| In the 3D view | Meaning |
+|---|---|
+| Solid robot | The robot now |
+| Green see-through robot | Preview of the selected waypoint (red if it collides) |
+| Blue see-through robot | The planned motion |
+| Blue line | Tool positions along the plan, joined by straight lines |
+| Purple object | A scene object that was added |
+| Orange see-through robot | The contact you picked in Plan check |
+
+## Program
+
+![A program with three waypoints, one selected](images/program.png)
+
+- Pick the group, IK solver and pipeline under **Robot and planner**.
+- Open a saved program, or add **+ Cartesian waypoint** or **+ Joint waypoint**.
+- Move a Cartesian waypoint by dragging its handle, or type a pose and press **Apply pose**.
+- **Save the program** writes a Python file to `programs/`. It only overwrites files the page wrote.
+
+For a Cartesian waypoint, **What the robot does here** lists the ways the arm can reach the pose.
+
+<img src="images/ik-solutions.png" alt="The IK solutions of a waypoint" width="340">
+
+This is a preview. The planner may choose another one. **Pin this solution** if you need that one.
+
+## Profiles
+
+<img src="images/profiles.png" alt="The Profiles tab" width="340">
+
+Profiles are the planner settings. The tab has one folder for each pipeline step, in the order they
+run. Names are the same as in Tesseract and the profiles YAML.
+
+- Every option is shown. `●` marks the ones set in the profile.
+- `DEFAULT` and saved profiles are never changed. Your edit goes to a new `CUSTOM_<n>` profile.
+- **Save move profile** and **Save program profile** give it a name.
+- **Save profiles file** writes it to disk.
+
+Hover over a name or option to see what it does.
+
+## Plan and preview
+
+![Playing back a plan](images/plan-and-play.gif)
+
+Press **Plan**, then **▶ Play**. Planning starts from where the robot is now and moves nothing.
+
+Every plan stays in the **Plan** list until the page restarts. **What was different** compares two of
+them, including changed settings and scene changes.
+
+## Execute
+
+Allow execution first (mock only, see the [README](README.md#execute-on-the-mock)).
+
+<img src="images/execute-confirm.png" alt="The confirmation before a motion" width="340">
+
+**Execute** runs the plan you are looking at, after you confirm. Older plans work too, as long as:
+
+- the robot is where the plan starts,
+- the scene hasn't changed since planning, and
+- the gripper hasn't moved.
+
+Plans that can run are marked **can execute**. If the button is greyed out, the line under it says
+why.
+
+![The mock robot running a plan](images/execute.gif)
+
+**Cancel execution** stops the motion at the controller. It is not an emergency stop.
+
+## Plan check
+
+![A contact between the gripper and a box, shown in 3D](images/plan-check.png)
+
+This runs Tesseract's trajectory collision check on the shown plan, in the scene as it is now.
+
+- Choose the check `type`, margin, segment length and `exit_condition`. They start from the plan's
+  own contact check settings, and your changes aren't saved.
+- Pick a **Contact** to see the robot there, with the two closest points.
+- With a margin above zero, links that are always close show up at every step.
+
+Here the box was added after planning, so the page says the scene has changed. A passing check does
+not make an old plan executable again.
+
+## Joint plots
+
+<img src="images/joint-plots.png" alt="Position, velocity and acceleration of one joint" width="340">
+
+The planned position, velocity and acceleration of one joint. The dashed lines are the limits loaded
+in Tesseract. These are planned values, not measurements.
+
+## Task graph
+
+<img src="images/task-graph-table.png" alt="The steps that ran, with times" width="340">
+
+The steps that ran, with their time and message. **Open task graph** shows the whole pipeline:
+
+![The task graph of a TrajOptPipeline plan](images/task-graph.png)
+
+Green steps succeeded, red ones failed and white ones didn't run. A bold arrow is the path taken. It
+also works for failed plans. A failed plan has no motion to show.
+
+## Scene
+
+![A selected box with its 3D handle](images/scene.png)
+
+Tick **Edit scene**, then add a box, sphere or cylinder. To move one, select it and drag its handle,
+or type a pose. Removing asks you first.
+
+- **Changes are live, for everyone** using the planning server. There is no undo.
+- Only objects added after the server loaded the robot can be edited, whoever added them.
+- Older plans can't be executed after a change.
+- **Scene files** saves or loads one object per file in `scenes/`. This file format belongs to this
+  project, not to Tesseract.

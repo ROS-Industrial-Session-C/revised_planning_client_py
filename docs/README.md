@@ -6,6 +6,10 @@ run a plan on the robot.
 
 Tesseract does the planning and collision checking. Running a plan goes through `ros2_control`.
 
+![Playing back a plan in the planning UI](images/plan-and-play.gif)
+
+**[UI guide](UI_GUIDE.md):** every part of the page, with pictures.
+
 > **Use it with the mock robot.** It has not been tested on a real robot or with URSim.
 
 ## What you need
@@ -29,8 +33,8 @@ See each repository for the details.
 
 ## First-time setup
 
-The workspace build below has been tested from empty build folders. Cloning and building the images
-have not been tried on a fresh computer.
+These steps were tried from a fresh clone on a computer that had built the images before, so Docker
+reused cached layers. They haven't been tried on a computer that is completely new.
 
 **1. Get the code.** On this branch, `example_UR.repos` selects the branches the UI needs:
 

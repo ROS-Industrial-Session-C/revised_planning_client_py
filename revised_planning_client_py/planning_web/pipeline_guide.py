@@ -100,7 +100,7 @@ def card_name(pipeline: str) -> str:
         return pipeline
     if pipeline.startswith('Descartes'):
         return 'DescartesFPipeline'
-    return pipeline.replace('Ifopt', '')
+    return pipeline.replace('Ifopt', '').replace('NPC', '')
 
 
 def selected_card(pipeline: str) -> str:

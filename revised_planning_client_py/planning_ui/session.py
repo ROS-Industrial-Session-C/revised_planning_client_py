@@ -147,7 +147,7 @@ class Session:
         self._joint_times: Dict[str, float] = {}             # when each joint was last published
         self._previews: Dict[int, Tuple[float, ...]] = {}   # move -> joint pose shown (reference)
         self._joint_tcp: Dict[int, Pose] = {}               # joint moves -> FK pose for the marker
-        self._static_pairs = frozenset()
+        self._static_epoch = 0                               # grows each time they are learned
         self.static_contacts: Dict[frozenset, float] = {}    # those pairs -> their distance (m)
         self._request = 0                                    # newest preview request
         self._pending_drag = None
@@ -287,35 +287,36 @@ class Session:
         self._refresh_preview()
 
     def _learn_static_pairs(self) -> None:
-        """IK of the tool pose now: pairs equally close in every solution are never news."""
+        """FK at several joint states: pairs equally close in all of them are never news.
+
+        Learned anew each time (another group, a changed scene): nothing is kept from before."""
+        self._static_epoch += 1
+        epoch = self._static_epoch
+        self._set_static({})
         group = self.group
         start = self.current_positions()
         if group is None or start is None:
             return
+        states = ik_choice.probe_states(start, group.lower_limits, group.upper_limits)
+        samples: Dict[int, Tuple[ik_choice.Contact, ...]] = {}
 
-        def ik_reply(ik, error):
-            if not error:
-                self._learn_static(ik.solutions)
+        def reply(number, fk, error):
+            if epoch != self._static_epoch or error:
+                return  # outdated, or a sample is missing: then no pair counts as static
+            samples[number] = fk.contacts
+            if len(samples) == len(states):
+                self._set_static(ik_choice.static_pairs([samples[i] for i in range(len(states))]))
                 self._refresh_preview()
 
-        def fk_reply(fk, error):
-            if not error:
-                self.kinematics.ik(group.name, fk.tcp_pose,
-                                   lambda ik, e: self._post(lambda: ik_reply(ik, e)),
-                                   contact_distance=STATIC_DISTANCE)
-        self.kinematics.fk(group.name, group.joint_names, start,
-                           lambda fk, e: self._post(lambda: fk_reply(fk, e)), check_collision=False)
+        for number, positions in enumerate(states):
+            self.kinematics.fk(group.name, group.joint_names, positions,
+                               lambda fk, e, number=number: self._post(lambda: reply(number, fk, e)),
+                               contact_distance=STATIC_DISTANCE)
 
-    def _learn_static(self, solutions) -> None:
-        pairs = ik_choice.static_pairs(solutions)
-        new = pairs - self._static_pairs
-        if not new:
+    def _set_static(self, pairs: Dict[frozenset, float]) -> None:
+        if pairs == self.static_contacts:
             return
-        self._static_pairs = self._static_pairs | new
-        for solution in solutions:
-            for contact in solution.contacts:
-                if contact.pair in new:
-                    self.static_contacts[contact.pair] = contact.distance
+        self.static_contacts = pairs
         self._listener('profiles')  # pair_margins rows and margin warnings use them
 
     # ------------------------------------------------------------------
@@ -644,9 +645,7 @@ class Session:
             self.ghosts.clear(GHOST_PREVIEW)
             self._listener('preview')
             return
-        if any(s.redundant for s in ik.solutions):  # a full answer: too few poses could hide a real contact
-            self._learn_static(ik.solutions)
-        configs = ik_choice.configurations(ik.solutions, reference, self._static_pairs)
+        configs = ik_choice.configurations(ik.solutions, reference, frozenset(self.static_contacts))
         free = sum(1 for c in configs if c.free_members)
         preview = Preview(index, 'cartesian', ik.joint_names, ik.solutions, configs)
         preview.warnings = planner_help.warnings_for(self.program.pipeline, free, len(configs))
@@ -690,7 +689,7 @@ class Session:
             return
         self._joint_tcp[index] = fk.tcp_pose
         preview = Preview(index, 'joint', target.joint_names, tcp_pose=fk.tcp_pose, in_collision=fk.in_collision,
-                          closest=ik_choice.closest_contact(fk.contacts, self._static_pairs))
+                          closest=ik_choice.closest_contact(fk.contacts, frozenset(self.static_contacts)))
         if fk.in_collision:
             preview.warnings.append('This joint pose is in collision: planning will fail here.')
         self._previews[index] = tuple(target.positions)

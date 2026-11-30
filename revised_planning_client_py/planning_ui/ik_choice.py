@@ -51,22 +51,46 @@ def joint_distance(a: Sequence[float], b: Sequence[float]) -> float:
     return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
 
 
-def static_pairs(solutions: Sequence[Solution], tolerance: float = 1e-3) -> FrozenSet[Pair]:
-    """Pairs reported at the same distance in every solution: they do not depend on the pose.
+def probe_states(current: Sequence[float], lower: Sequence[float], upper: Sequence[float],
+                 count: int = 3) -> List[List[float]]:
+    """``current`` and ``count`` joint states that move every joint, each to another tool pose.
 
-    Needs at least two solutions that differ; a single pose proves nothing.
+    A step that would leave the limits goes the other way (and is then clamped to them).
     """
-    poses = {tuple(round(v, 6) for v in s.positions) for s in solutions}
-    if len(poses) < 2:
-        return frozenset()
+    states = [list(current)]
+    for number in range(1, count + 1):
+        state = []
+        for joint, (value, low, high) in enumerate(zip(current, lower, upper)):
+            # Different sizes and signs per joint: equal steps could cancel in the tool pose.
+            step = (0.3 * number + 0.04 * joint) * (1 if (joint + number) % 2 else -1)
+            if not low <= value + step <= high:
+                step = -step
+            state.append(min(max(value + step, low), high))
+        states.append(state)
+    return states
+
+
+def static_pairs(samples: Sequence[Sequence[Contact]], tolerance: float = 1e-3) -> Dict[Pair, float]:
+    """The pairs reported at the same distance in every sample, with that distance.
+
+    ``samples``: the contacts of joint states with *different tool poses*, such as ``probe_states``.
+    IK solutions of one tool pose do not do: everything mounted on the tool (a wrist camera, the
+    gripper) keeps its distance to the scene in all of them. A pair missing from one sample is not
+    static, so a report cut short by the server only makes this list shorter.
+    """
+    if len(samples) < 2:
+        return {}
     distances: Dict[Pair, List[float]] = {}
-    for solution in solutions:
-        for contact in solution.contacts:
-            distances.setdefault(contact.pair, []).append(contact.distance)
-    return frozenset(
-        pair for pair, values in distances.items()
-        if len(values) == len(solutions) and max(values) - min(values) <= tolerance
-    )
+    for contacts in samples:
+        closest: Dict[Pair, float] = {}
+        for contact in contacts:
+            closest[contact.pair] = min(contact.distance, closest.get(contact.pair, math.inf))
+        for pair, distance in closest.items():
+            distances.setdefault(pair, []).append(distance)
+    return {
+        pair: values[0] for pair, values in distances.items()
+        if len(values) == len(samples) and max(values) - min(values) <= tolerance
+    }
 
 
 def closest_contact(contacts: Iterable[Contact], ignore: FrozenSet[Pair] = frozenset()) -> Optional[Contact]:

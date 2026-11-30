@@ -4,7 +4,7 @@ pinned by test_profile_resolver in tesseract_planning_kinematics."""
 import math
 
 from revised_planning_client_py.planning_ui import pair_margins, planner_help, planner_list, profile_fields
-from revised_planning_client_py.planning_ui.ik_choice import Contact, Solution, configurations, static_pairs
+from revised_planning_client_py.planning_ui.ik_choice import Contact, Solution, configurations, probe_states, static_pairs
 from revised_planning_client_py.planning_ui.pair_margins import MarginConfig
 from revised_planning_client_py.planning_ui.model import CartesianTarget, JointTarget, Move, Pose, Program
 from revised_planning_client_py.planning_ui.plan_history import PlanInput, input_changes
@@ -41,9 +41,28 @@ def test_ik_copies_are_one_configuration_and_a_free_copy_beats_a_nearer_collidin
 
     solutions = [solution([0.0, 1.0]), solution([2 * math.pi, 1.0], True), solution([-2 * math.pi, 1.0], True, hit=True),
                  solution([1.0, -1.0], source=3, hit=True)]
-    free, colliding = configurations(solutions, reference=[-6.0, 1.0], ignore=static_pairs(solutions[:3]))
+    free, colliding = configurations(solutions, reference=[-6.0, 1.0], ignore=frozenset({fixed.pair}))
     assert free.members == [0, 1, 2] and free.best == 0 and free.free_members == 2
     assert colliding.notes == ['in collision']
+
+
+def test_only_a_pair_equally_close_at_every_tool_pose_is_static():
+    fixed, camera, gone = ('base', 'upper_arm'), ('camera', 'box'), ('jaw', 'box')
+    samples = [[Contact(*fixed, 0.017), Contact(*camera, -0.0268), Contact(*gone, 0.1)],
+               [Contact(*reversed(fixed), 0.0171), Contact(*camera, 0.05), Contact(*gone, 0.1)],
+               [Contact(*fixed, 0.018), Contact(*fixed, 0.017), Contact(*camera, -0.0268)]]
+    assert static_pairs(samples) == {frozenset(fixed): 0.017}
+    assert static_pairs(samples[:1]) == {}  # one pose proves nothing
+
+
+def test_probe_states_move_every_joint_and_stay_within_the_limits():
+    lower, upper = [-math.pi, -0.2, 0.0], [math.pi, 0.2, 3.0]
+    states = probe_states([0.0, 0.1, 2.9], lower, upper)
+    assert states[0] == [0.0, 0.1, 2.9] and len(states) == 4
+    for state in states[1:]:
+        assert all(low <= v <= high for v, low, high in zip(state, lower, upper))
+        assert all(v != start for v, start in zip(state, states[0]))
+    assert len({tuple(s) for s in states}) == 4
 
 
 def test_a_plan_in_another_configuration_than_previewed_is_flagged():

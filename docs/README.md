@@ -32,15 +32,12 @@ See each repository for the details.
 The workspace build below has been tested from empty build folders. Cloning and building the images
 have not been tried on a fresh computer.
 
-**1. Get the code.** The UI is not on the default branches yet, so check these out after the import:
+**1. Get the code.** On this branch, `example_UR.repos` selects the branches the UI needs:
 
 ```bash
 git clone -b feature/ui-web-prototype git@github.com:ISW-IPA-Collaboration/tesseract_docker.git
 cd tesseract_docker
 vcs import workspace/src < example_UR.repos
-git -C workspace/src/planning_playground/revised_planning_client_py checkout feature/ui-web-prototype
-git -C workspace/src/planning_playground/revised_planning_server checkout feature/ui-web-prototype
-git -C workspace/src/descriptions/simple_ur_cell checkout feature/ui-baseline
 touch home/.bash_history
 ```
 

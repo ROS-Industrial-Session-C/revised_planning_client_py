@@ -56,6 +56,10 @@ setup(
             'revised_planning_client_py.tf_target_client:main',
             'tf_pose_publisher = '
             'revised_planning_client_py.tf_pose_publisher:main',
+            'pose_target_client = '
+            'revised_planning_client_py.pose_target_client:main',
+            'joint_target_client = '
+            'revised_planning_client_py.joint_target_client:main',
         ],
     },
 )

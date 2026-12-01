@@ -1,0 +1,105 @@
+# The services of revised_planning_client_py. They run on their own from this folder; the planning
+# server (revised_planning_server/docker) only has to be reachable on the same ROS_DOMAIN_ID.
+# tesseract_docker/compose.yaml includes this file.
+name: revised_planning_client_py
+
+x-ros-environment: &ros-environment
+  ROS_LOG_DIR: /tmp
+  RMW_IMPLEMENTATION: ${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}
+  ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+  BASH_ENV: /usr/local/share/ros_env.sh
+
+x-service: &service
+  image: revised_planning_client_py:jazzy-0.35
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile
+    ssh:
+      - default
+    args:
+      CURRENT_UID: ${CURRENT_UID:-1000:1000}
+  user: ${CURRENT_UID:-1000:1000}
+  network_mode: host
+  # With the server and the robot on the same host, Fast DDS uses shared memory.
+  ipc: host
+  environment: *ros-environment
+
+services:
+  # One-shot planning request. Needs the planning server and the trajectory conversion service.
+  #   docker compose run --rm revised_planning_client_py
+  revised_planning_client_py:
+    <<: *service
+    hostname: tesseract_revised_planning_client_py
+    command: ["ros2", "launch", "revised_planning_client_py", "revised_planning_client.launch.py"]
+
+  # Idle shell for running the clients by hand.
+  #   docker compose up -d revised_planning_client_shell
+  #   docker exec -it tesseract_revised_planning_client_shell bash
+  revised_planning_client_shell:
+    <<: *service
+    container_name: tesseract_revised_planning_client_shell
+    hostname: tesseract_revised_planning_client_shell
+    command: ["sleep", "infinity"]
+
+  # Planning UI in the browser, on http://localhost:${WEB_PORT:-8080}. Needs the planning server,
+  # the conversion service and kinematics_service; no RViz. The descriptions image is mounted where
+  # the planning server has it, because the mesh paths come from the server side.
+  planning_web:
+    <<: *service
+    container_name: tesseract_planning_web
+    hostname: tesseract_planning_web
+    environment:
+      <<: *ros-environment
+      WEB_PORT: ${WEB_PORT:-8080}
+    volumes:
+      - type: image
+        source: ${ROBOT_DESCRIPTIONS_IMAGE:-simple_ur_cell_descriptions:jazzy}
+        target: /opt/robot_descriptions
+        image:
+          subpath: opt/robot_descriptions
+    command:
+      - bash
+      - -c
+      - exec ros2 launch revised_planning_client_py planning_web.launch.py port:="$${WEB_PORT}"
+
+  # Desktop planning UI (X11). Needs what planning_web needs, and the server's robot_rviz with
+  # package://tesseract_planning_kinematics/config/planning_ui.rviz for the markers.
+  # PROGRAM=three_waypoints loads a program at start.
+  planning_ui:
+    <<: *service
+    container_name: tesseract_planning_ui
+    hostname: tesseract_planning_ui
+    environment:
+      <<: *ros-environment
+      PROGRAM: ${PROGRAM:-}
+      DISPLAY: ${DISPLAY:-}
+      XAUTHORITY: /tmp/.docker.xauth
+      NVIDIA_DRIVER_CAPABILITIES: all
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix
+      - ${XAUTHORITY:-/dev/null}:/tmp/.docker.xauth:ro
+    command:
+      - bash
+      - -c
+      - exec ros2 launch revised_planning_client_py planning_ui.launch.py $${PROGRAM:+program:="$${PROGRAM}"}
+
+  # Holds the last planned trajectory; run it with
+  #   ros2 service call /trajectory_executor/execute std_srvs/srv/Trigger
+  # The robot (joints, controller action) is robots/$ROBOT.yaml, default ur5e.
+  # It moves the robot only when started with ALLOW_EXECUTION=1:
+  #   ALLOW_EXECUTION=1 docker compose up -d trajectory_executor
+  trajectory_executor:
+    <<: *service
+    container_name: tesseract_trajectory_executor
+    hostname: tesseract_trajectory_executor
+    # On stop the executor cancels its motion first. ros2 launch as the first process of a container
+    # does not act on SIGTERM; on SIGINT it passes the interrupt on.
+    stop_signal: SIGINT
+    stop_grace_period: 15s
+    command:
+      - ros2
+      - launch
+      - revised_planning_client_py
+      - trajectory_executor.launch.py
+      - robot:=${ROBOT:-ur5e}
+      - allow_execution:=${ALLOW_EXECUTION:-false}

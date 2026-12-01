@@ -1,0 +1,18 @@
+# Only send what the Dockerfile copies.
+*
+!docker/dependencies.repos
+!docker/entrypoint.sh
+!docker/ros_env.sh
+!config/
+!examples/
+!launch/
+!profiles/
+!resource/
+!revised_planning_client_py/
+!robots/
+!scenes/
+!package.xml
+!setup.cfg
+!setup.py
+**/__pycache__
+**/*.py[cod]

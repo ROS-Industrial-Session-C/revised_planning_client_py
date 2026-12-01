@@ -1,0 +1,33 @@
+# The Python clients of the revised planning server. They run on their own from this folder; the
+# planning server only has to be reachable on the same ROS_DOMAIN_ID.
+# tesseract_docker/compose.yaml includes this file.
+name: revised_planning_client_py
+
+services:
+  # One-off container. Without a command it plans once:
+  #   docker compose run --rm revised_planning_client_py
+  # With a command it runs that instead, e.g. another client:
+  #   docker compose run --rm revised_planning_client_py ros2 launch revised_planning_client_py modify_scene_client.launch.py scene:=collision_scene
+  revised_planning_client_py:
+    image: revised_planning_client_py:jazzy-0.35
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      ssh:
+        - default
+      args:
+        CURRENT_UID: ${CURRENT_UID:-1000:1000}
+    user: ${CURRENT_UID:-1000:1000}
+    hostname: revised_planning_client_py
+    network_mode: host
+    # With the server and the robot on the same host, Fast DDS uses shared memory.
+    ipc: host
+    environment:
+      ROS_LOG_DIR: /tmp
+      RMW_IMPLEMENTATION: ${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+    # The checkout over the source the image was built from (symlink install): edited config,
+    # profiles, scenes and programs are used without a rebuild.
+    volumes:
+      - ..:/opt/revised_planning_client/src/revised_planning_client_py
+    command: ["ros2", "launch", "revised_planning_client_py", "revised_planning_client.launch.py"]

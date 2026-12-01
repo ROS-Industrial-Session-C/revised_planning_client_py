@@ -12,18 +12,19 @@ The nodes are independent. The planning client never changes the scene, the modi
 never plans, and the executor only runs what was planned. A scene change goes into the server's **live** environment: it stays for every
 later planning request until it is removed.
 
-Run everything from the repository root (`tesseract_docker`). Start the server and the trajectory
-conversion service first:
+The clients run in Docker, from [docker/](docker/README.md). Start the planning server and the
+trajectory conversion service first, on the same `ROS_DOMAIN_ID`. Then, in `docker/`:
 
 ```bash
-docker compose up -d revised_planning_server trajectory_conversion_service
+export CURRENT_UID="$(id -u):$(id -g)"
+docker compose build
 ```
 
-Each command below runs one client in a one-off container; `<launch file>` stands for the launch
+Each command below runs one client in a one-off container; `<command>` stands for the `ros2`
 commands in the next sections.
 
 ```bash
-docker compose run --rm --no-deps revised_planning_client_py bash -lc "source ~/.bashrc && <launch file>"
+docker compose run --rm revised_planning_client_py <command>
 ```
 
 ## 1. Planning client
@@ -57,10 +58,11 @@ ros2 launch revised_planning_client_py revised_planning_client.launch.py
 The planner profiles of an example are in `profiles/<name>_profile.yaml` (`config/planner_profiles.yaml` if it
 has none). Set `task_name` (the pipeline) in `config/revised_planning_client.yaml` before launching, and for
 `collision` add its box first with `scene:=collision_scene` (see section 3).
-Adding a new program file needs one rebuild:
+Edits to the yaml files and the programs are used on the next run. Adding a new file to `profiles/` or
+`scenes/` needs one rebuild (in `docker/`):
 
 ```bash
-colcon build --symlink-install --packages-select revised_planning_client_py
+docker compose build
 ```
 
 ## 3. Modify scene client

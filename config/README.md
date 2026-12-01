@@ -98,6 +98,11 @@ are lower-level building blocks that expect prepared task data.
 | `CartesianTask` | `CartesianPipeline` | Cartesian planning with Descartes followed by TrajOpt refinement. |
 | `FreespaceTask` | `FreespacePipeline` | Freespace planning with OMPL followed by TrajOpt refinement. |
 | `FreespaceIfoptTask` | `FreespaceIfoptPipeline` | Freespace planning with OMPL followed by TrajOpt IFOPT refinement. |
+| `CartesianNPCTask` | `CartesianNPCPipeline` | `CartesianPipeline` without the post-planning contact check. |
+| `FreespaceNPCTask` | `FreespaceNPCPipeline` | `FreespacePipeline` without the post-planning contact check. |
+
+The two `NPC` pipelines above are not part of upstream Tesseract. They are
+defined in the `config/task_composer_plugins.yaml` of `revised_planning_server`.
 
 ### Descartes planners
 

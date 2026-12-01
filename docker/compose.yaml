@@ -44,6 +44,7 @@ services:
   # Planning UI in the browser, on http://localhost:${WEB_PORT:-8080}. Needs the planning server,
   # the conversion service and kinematics_service; no RViz. The descriptions image is mounted where
   # the planning server has it, because the mesh paths come from the server side.
+  # SEND_TRAJECTORY_TOPIC is chosen in the page's Send topic list at start.
   planning_web:
     <<: *service
     container_name: tesseract_planning_web
@@ -51,6 +52,7 @@ services:
     environment:
       <<: *ros-environment
       WEB_PORT: ${WEB_PORT:-8080}
+      SEND_TRAJECTORY_TOPIC: ${SEND_TRAJECTORY_TOPIC:-}
     volumes:
       - type: image
         source: ${ROBOT_DESCRIPTIONS_IMAGE:-simple_ur_cell_descriptions:jazzy}
@@ -60,7 +62,9 @@ services:
     command:
       - bash
       - -c
-      - exec ros2 launch revised_planning_client_py planning_web.launch.py port:="$${WEB_PORT}"
+      - >-
+        exec ros2 launch revised_planning_client_py planning_web.launch.py port:="$${WEB_PORT}"
+        $${SEND_TRAJECTORY_TOPIC:+send_trajectory_topic:="$${SEND_TRAJECTORY_TOPIC}"}
 
   # Desktop planning UI (X11). Needs what planning_web needs, and the server's robot_rviz with
   # package://tesseract_planning_kinematics/config/planning_ui.rviz for the markers.

@@ -2,6 +2,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
@@ -11,6 +12,8 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('port', default_value='8080', description='http://localhost:<port>'),
         DeclareLaunchArgument('monitor_namespace', default_value='revised_planning_server'),
+        DeclareLaunchArgument('send_trajectory_topic', default_value='',
+                              description='Chosen in the Send topic list at start'),
         Node(
             package='revised_planning_client_py',
             executable='planning_web',
@@ -19,6 +22,9 @@ def generate_launch_description():
             parameters=[{
                 'port': LaunchConfiguration('port'),
                 'monitor_namespace': LaunchConfiguration('monitor_namespace'),
+                # value_type: an empty value stays an empty string.
+                'send_trajectory_topic': ParameterValue(LaunchConfiguration('send_trajectory_topic'),
+                                                        value_type=str),
             }],
         ),
     ])

@@ -224,6 +224,10 @@ class WebApp:
         elif event == 'executed':
             self.plan_panel.execute.finished()
             self.plan_panel.refresh()
+        elif event == 'send':
+            self.plan_panel.send.refresh()
+        elif event == 'sent':
+            self.plan_panel.send.finished()
         elif event == 'preview':
             self.waypoint_info.refresh()
         elif event == 'plan':

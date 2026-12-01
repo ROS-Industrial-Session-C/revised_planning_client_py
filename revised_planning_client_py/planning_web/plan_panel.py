@@ -15,6 +15,7 @@ from revised_planning_client_py.planning_web.joint_plots import JointPlots
 from revised_planning_client_py.planning_web.plan_info import MARKS, PlanInfo
 from revised_planning_client_py.planning_web.plan_check_view import PlanCheckView
 from revised_planning_client_py.planning_web.playback import Playback
+from revised_planning_client_py.planning_web.send_panel import SendPanel
 from revised_planning_client_py.planning_web.task_graph_view import TaskGraphView
 
 PLAY_PERIOD = 0.05    # s between drawn poses when playing
@@ -86,6 +87,7 @@ class PlanPanel:
             self.step_bg = gui.add_button_group('Step', (OLDER, NEWER), visible=False)
             self.executor_md = gui.add_markdown('')
             self.execute = ExecutePanel(self._server, self._session, self._post, self._guarded, self._notify)
+            self.send = SendPanel(self._server, self._session, self._post, self._guarded, self._notify)
             self.options_folder = gui.add_folder('Playback options', visible=False)
             with self.options_folder:
                 self.speed_dd = gui.add_dropdown('Play speed', list(SPEEDS), initial_value='1× (planned time)')
@@ -202,6 +204,7 @@ class PlanPanel:
             self.time_md.content = self._why_nothing_to_play(record)
         self.info.refresh()
         self.execute.refresh()
+        self.send.refresh()
         self.checks.refresh()
         self.plots.refresh()
         self.graph_view.refresh()
@@ -264,6 +267,7 @@ class PlanPanel:
 
     def refresh_execution(self) -> None:
         self.execute.refresh()
+        self.send.refresh()
         self.checks.refresh_notes()
         # Not while planning: the button is then the planning's.
         if not self._session.planning:

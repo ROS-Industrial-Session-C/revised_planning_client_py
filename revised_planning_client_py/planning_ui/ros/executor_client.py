@@ -48,13 +48,16 @@ class ExecutorState(NamedTuple):
 
 
 def trajectory_message(joint_names: Sequence[str], positions: Sequence[Sequence[float]],
-                       velocities: Sequence[Sequence[float]], times: Sequence[float]) -> JointTrajectory:
+                       velocities: Sequence[Sequence[float]], times: Sequence[float],
+                       accelerations: Sequence[Sequence[float]] = ()) -> JointTrajectory:
     message = JointTrajectory(joint_names=list(joint_names))
     for position, velocity, seconds in zip(positions, velocities, times):
         nanoseconds = int(round(seconds * 1e9))
         message.points.append(JointTrajectoryPoint(
             positions=[float(v) for v in position], velocities=[float(v) for v in velocity],
             time_from_start=Duration(sec=nanoseconds // 10 ** 9, nanosec=nanoseconds % 10 ** 9)))
+    for point, acceleration in zip(message.points, accelerations):
+        point.accelerations = [float(v) for v in acceleration]
     return message
 
 

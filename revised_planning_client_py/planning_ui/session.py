@@ -4,7 +4,7 @@ All methods run on the UI thread. ROS callbacks (joint states, service replies, 
 arrive on the executor thread and are handed to ``post``, which must run them on the UI thread.
 The window listens through ``listener(event)``; events: 'environment', 'program', 'selection',
 'preview', 'plan', 'planning' (started, progressed or ended: see ``planning``), 'profiles',
-'status', 'joints'.
+'status', 'joints', 'execution', 'executed', 'send', 'sent'.
 """
 
 import time
@@ -16,7 +16,7 @@ from tesseract_msgs.srv import GetEnvironmentInformation
 
 from revised_planning_client_py import scene_commands
 from revised_planning_client_py.planning_ui import (
-    execution, ik_choice, plan_check, plan_match, planner_help, scene_objects)
+    execution, ik_choice, plan_check, plan_match, planner_help, scene_objects, sending)
 from revised_planning_client_py.planning_ui.model import (
     CartesianTarget, JointTarget, Move, NO_TOLERANCE, Pose, Program)
 from revised_planning_client_py.planning_ui.plan_history import (
@@ -31,6 +31,7 @@ from revised_planning_client_py.planning_ui.ros.ghosts import GhostPublisher
 from revised_planning_client_py.planning_ui.ros.joint_state_reader import JointStateReader
 from revised_planning_client_py.planning_ui.ros.kinematics_client import EnvironmentInfo, KinematicsClient
 from revised_planning_client_py.planning_ui.ros.planner_client import PlannerClient, PlanResult
+from revised_planning_client_py.planning_ui.ros.trajectory_sender import TrajectorySender, full_name
 from revised_planning_client_py.planning_ui.ros.waypoint_markers import WaypointMarkers
 from revised_planning_client_py.profiles import check_profile_names, profile_dictionary
 
@@ -94,7 +95,7 @@ class Session:
     def __init__(self, node, post: Callable[[Callable[[], None]], None], listener: Callable[[str], None],
                  run: Optional[Callable[[Callable[[], None]], None]] = None,
                  kinematics_namespace: str = '/planning_kinematics', markers_factory=None, ghosts=None,
-                 executor_name: str = 'trajectory_executor', **planner_args):
+                 executor_name: str = 'trajectory_executor', send_trajectory_topic: str = '', **planner_args):
         """``post``: run on the UI thread. ``run``: run on the ROS executor thread (requests)."""
         self._node = node
         self._post = post
@@ -115,6 +116,12 @@ class Session:
         self.executor = ExecutorClient(node, executor_name, run)
         self.execution: Optional[execution.Execution] = None  # the motion this UI asked for
         self.execution_outcome: Tuple[str, str] = ('', '')   # succeeded/canceled/failed, text
+        self.sender = TrajectorySender(node, run, reserved=[
+            planner_args.get('workbench_topic', '/tesseract_joint_trajectory_workbench')])
+        self.sender.set_topic(send_trajectory_topic)
+        self.sending: Optional[int] = None                   # number of the plan being sent
+        self.send_outcome: Tuple[str, str] = ('', '')        # sent/unconfirmed/refused, text
+        self.last_sent = ''                                  # what was last published, when
         self._limits_wanted = True
         self._limits_pending = False
         self.scene_objects: Tuple[scene_objects.SceneObject, ...] = ()
@@ -955,6 +962,86 @@ class Session:
         elif now - running.idle_since > EXECUTOR_LOST:
             self._execution_done(running, 'unknown', 'the executor reports no motion and sent no result '
                                                      '(restarted?): check the robot')
+
+    # ------------------------------------------------------------------
+    # Sending a plan to a topic (a plain ROS publish: the receiver is not known here)
+    # ------------------------------------------------------------------
+
+    def _joint_ages(self) -> Dict[str, float]:
+        now = time.monotonic()
+        return {name: now - when for name, when in self._joint_times.items()}
+
+    def _send_state_blocker(self, record: Optional[PlanRecord]) -> str:
+        """What stops sending, apart from the topic."""
+        if self.sending is not None:
+            return f'plan #{self.sending} is being sent'
+        if self.planning:
+            return 'planning is in progress'
+        if self.robot_moving():
+            return 'the trajectory executor is moving the robot'
+        if self.scene_busy:
+            return 'a scene change is pending'
+        return sending.blocker(record, self.scene_stamp)
+
+    def send_blocker(self, record: Optional[PlanRecord]) -> str:
+        """Why ``record`` cannot be sent to the send topic now, or ''."""
+        why = self._send_state_blocker(record)
+        if why:
+            return why
+        topic = self.sender.state
+        if topic.topic != self.sender.requested:
+            return 'the send topic is being set'
+        if topic.problem:
+            return topic.problem
+        return '' if topic.subscribers else f"no subscriber on '{topic.topic}'"
+
+    def send_warnings(self, record: PlanRecord) -> List[str]:
+        return sending.warnings(record, self.joints, self._joint_ages())
+
+    def send(self, number: int, topic: str) -> None:
+        """Publish plan ``number`` on ``topic``. Call only when the user has confirmed both."""
+        record = self.history.get(number)
+        topic = full_name(topic)
+        why = self.send_blocker(record)
+        if not why and topic != self.sender.state.topic:
+            why = 'the send topic changed since you confirmed'
+        if why:
+            self._end_send('refused', f'plan #{number} was not sent: {why}')
+            return
+        self.sending = number  # claimed at once: a second press is refused while the scene is read
+        epoch = self._scene_epoch
+        self._listener('send')
+
+        def done(outcome, text):
+            self.sending = None
+            if outcome != 'refused':
+                self.last_sent = f'plan #{number} at {time.strftime("%H:%M:%S")}: {text}'
+            self._end_send(outcome, f'plan #{number}{" was not sent" if outcome == "refused" else ""}: {text}')
+
+        def checked(stamp, error):
+            self.sending = None
+            if epoch == self._scene_epoch:
+                self.scene_stamp = stamp
+                why = error or self._send_state_blocker(record)
+            else:
+                why = 'the scene was changed while Send was checking'
+            if why:
+                done('refused', why)
+                return
+            self.sending = number
+            result = record.view.result
+            message = trajectory_message(result.joint_names, result.points, result.velocities, result.times,
+                                         result.accelerations)
+            # The stamp stays zero: a joint_trajectory_controller starts such a trajectory at once,
+            # whatever the clock of this computer says.
+            message.header.frame_id = record.sent.working_frame
+            self.sender.send(topic, message, lambda outcome, text: self._post(lambda: done(outcome, text)))
+        self.server_environment.stamp(lambda stamp, error: self._post(lambda: checked(stamp, error)))
+
+    def _end_send(self, outcome: str, text: str) -> None:
+        self.send_outcome = (outcome, text)
+        self._say(text)
+        self._listener('sent')
 
     # ------------------------------------------------------------------
     # Plan check (tesseract::environment::checkTrajectory, through the kinematics service)

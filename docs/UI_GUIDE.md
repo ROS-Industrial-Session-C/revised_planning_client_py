@@ -87,6 +87,39 @@ why.
 
 **Cancel execution** stops the motion at the controller. It is not an emergency stop.
 
+## Send to a topic
+
+**Send**, below Execute in **Results**, publishes the plan you are looking at as a
+`trajectory_msgs/JointTrajectory` on a topic you name, after you confirm. It does not need the
+trajectory executor.
+
+1. Open **Send topic**. To search, press **Ctrl+A** in the box and type. The list has every ROS 2 topic the page can see,
+   `trajectory_msgs/JointTrajectory` topics first. A topic of another type can be chosen, but Send
+   stays disabled. Start the receiver to get its topic listed: a new name cannot be typed in. To
+   choose a topic at start, use the launch argument `send_trajectory_topic` or, with Docker
+   Compose, `SEND_TRAJECTORY_TOPIC`.
+2. Wait for the line below to report a subscriber.
+3. Press **Send plan #…**, check the dialog and press **Send**.
+
+| In the message | Value |
+|---|---|
+| `joint_names`, `positions`, `velocities`, `accelerations`, `time_from_start` | as planned |
+| `effort` | empty |
+| `header.stamp` | zero: a `joint_trajectory_controller` starts it at once |
+| `header.frame_id` | the plan's working frame |
+
+QoS: reliable, keep last 1, volatile. A receiver that starts later gets nothing. A receiver that
+requires transient-local does not connect.
+
+Send is disabled without a successful plan or a subscriber, when the topic has another message
+type, while planning, executing or changing the scene, and when the planning scene or server
+changed since the plan. The dialog **warns, but lets you send**, if the program changed since the
+plan, or if the arm or another joint is not where it was planned, or is not known.
+
+**The receiver must check the trajectory and where the robot is before it moves anything.** A
+controller's `~/joint_trajectory` topic can move the robot as soon as you press Send.
+"Delivered" only means that the message arrived, not that it was accepted or run.
+
 ## Plan check
 
 ![A contact between the gripper and a box, shown in 3D](images/plan-check.png)

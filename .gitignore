@@ -22,3 +22,4 @@ log/
 
 # OS
 .DS_Store
+/docs/planning_ui/

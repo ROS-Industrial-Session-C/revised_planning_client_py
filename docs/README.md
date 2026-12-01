@@ -51,14 +51,7 @@ the repositories before any `docker compose` command: `compose.yaml` includes fi
 git clone -b feature/ui-web-prototype git@github.com:ISW-IPA-Collaboration/tesseract_docker.git
 cd tesseract_docker
 vcs import workspace/src < example_UR.repos
-touch home/.bash_history   # see the note below
 ```
-
-`home/.bash_history` keeps the shell history of the development containers in
-`tesseract_docker/compose.run.yaml`, such as `tesseract_ros2_moveit`. It is not in git. If it is
-missing when one of them starts, Docker creates a **folder** of that name, owned by root: the history
-is not saved, and `touch` then fails with "Permission denied". `sudo rmdir home/.bash_history`
-removes such a folder. The services in this README do not mount the file, so they work without it.
 
 All commands from here on run in `tesseract_docker`.
 

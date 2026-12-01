@@ -10,7 +10,7 @@ x-ros-environment: &ros-environment
   BASH_ENV: /usr/local/share/ros_env.sh
 
 x-service: &service
-  image: revised_planning_client_py:jazzy-0.35
+  image: revised_planning_client_py_ui:jazzy-0.35
   build:
     context: ..
     dockerfile: docker/Dockerfile

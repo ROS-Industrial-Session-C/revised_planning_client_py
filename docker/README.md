@@ -5,7 +5,7 @@ planning UIs, the trajectory executor and an idle shell.
 
 ## Image
 
-`Dockerfile` builds one image, `revised_planning_client_py:jazzy-0.35`: the upstream
+`Dockerfile` builds one image, `revised_planning_client_py_ui:jazzy-0.35`: the upstream
 `ghcr.io/tesseract-robotics/tesseract_ros2:jazzy-0.35` image plus the message packages in
 `dependencies.repos`, the web UI's Python packages and this repository.
 

@@ -73,7 +73,8 @@ STEPS = """In the order they run. If one fails, the plan fails.
 
 VARIANTS = """- **`…IfoptPipeline`:** TrajOpt IFOPT in place of TrajOpt, with its own namespace and `trajopt_ifopt_*` profiles.
 - **`DescartesD…`:** the double version of Descartes; it reads the `…_double` profiles, `F` the `…_float` ones.
-- **`…NPC…`:** no DiscreteContactCheckTask. Nothing checks the finished path.
+- **`…NPC…`** (`FreespaceNPCPipeline`, `CartesianNPCPipeline`, `DescartesFNPCPipeline`,
+  `DescartesDNPCPipeline`): no DiscreteContactCheckTask. Nothing checks the finished path.
 - **Raster pipelines:** need nested programs, which this page cannot build."""
 
 

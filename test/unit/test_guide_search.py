@@ -4,6 +4,7 @@ import re
 
 import pytest
 
+from revised_planning_client_py.planning_ui import planner_help
 from revised_planning_client_py.planning_web import guide_search as search
 from revised_planning_client_py.planning_web import help_text
 
@@ -20,6 +21,12 @@ def test_every_page_can_be_found():
         else:
             assert {f'{title} › {sub}' for sub, _ in content} <= places
     assert 'Which pipeline? › FreespacePipeline' in places
+
+
+def test_every_pipeline_without_a_contact_check_is_found_by_name():
+    for name in planner_help.PIPELINE_NAMES:
+        if not planner_help.pipeline(name).contact_check:
+            assert 'Which pipeline? › Variants' in where(name), name
 
 
 def test_an_error_code_shows_its_own_passage():

@@ -12,12 +12,12 @@ class GuidePanel:
         panel = server.gui.add_panel()
         with panel.add_tab('Guide'):
             gui.add_markdown(help_text.INTRO)
-            for title, text, expanded in help_text.SECTIONS[:BEFORE_PIPELINES]:
-                with gui.add_folder(title, expand_by_default=expanded):
+            for title, text in help_text.SECTIONS[:BEFORE_PIPELINES]:
+                with gui.add_folder(title, expand_by_default=False):
                     gui.add_markdown(text)
             with gui.add_folder('Which pipeline?', expand_by_default=False):
                 gui.add_markdown(pipeline_guide.CHOOSE)
-                with gui.add_folder('The selected pipeline'):
+                with gui.add_folder('The selected pipeline', expand_by_default=False):
                     self._name_md = gui.add_markdown('')
                     self._card_md = gui.add_markdown('')
                 for name in pipeline_guide.CARDS:
@@ -27,11 +27,12 @@ class GuidePanel:
                     gui.add_markdown(pipeline_guide.STEPS)
                 with gui.add_folder('Variants', expand_by_default=False):
                     gui.add_markdown(pipeline_guide.VARIANTS)
-            for title, text, expanded in help_text.SECTIONS[BEFORE_PIPELINES:]:
-                with gui.add_folder(title, expand_by_default=expanded):
+            for title, text in help_text.SECTIONS[BEFORE_PIPELINES:]:
+                with gui.add_folder(title, expand_by_default=False):
                     gui.add_markdown(text)
         panel.dock_left()
         panel.set_width(WIDTH)
+        panel.minimize()
         self._shown = ''
         self.show(pipeline)
 

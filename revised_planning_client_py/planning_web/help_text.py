@@ -7,18 +7,20 @@ INTRO = """**Plan a motion for the robot, check it, tune it.**
 **Only Execute moves the robot**, after a confirmation, and only when the trajectory executor was
 started with execution enabled. Planning and previews move nothing."""
 
-FIRST_PLAN = """1. **Check the Status line** at the top of the panel: it should say *connected*.
-2. **Add a waypoint** (*Program* tab), or open a saved program under *Open a program*.
+FIRST_PLAN = """1. **Check the Status line** in the box at the bottom right: it should say *connected*.
+   Click a name on a side strip to open that panel.
+2. **Add a waypoint** (*Program* panel, under *Waypoints*), or open a saved program under
+   *Open a program*.
    - **+ Cartesian waypoint:** a tool pose. It starts where the tool is now. Drag the arrows or rings
-     in the 3D view, or type a position and press **Apply pose**.
+     in the 3D view, or type a position in the *Waypoint* panel and press **Apply pose**.
    - **+ Joint waypoint:** six joint angles, from the arm now or from a named pose. Change them with
-     the sliders and press **Apply joints**.
+     the sliders (*Waypoint* panel) and press **Apply joints**.
 3. **Check the green see-through robot.** For a Cartesian waypoint it is a *guess*: *What the robot
    does here* lists the other ways to reach the pose. **Pin** one to require it.
 4. **Pick a pipeline** under *Robot and planner*. Start with `TrajOptPipeline`.
-5. Under *Plan and preview*, press **Plan**. The plan starts from where the arm is now.
-6. Press **▶ Play** and watch the blue see-through robot. Choose earlier plans in the **Plan** list
-   or step with **‹ Older** and **Newer ›**.
+5. In the box at the bottom right, press **Plan**. The plan starts from where the arm is now.
+6. Press **▶ Play** and watch the blue see-through robot. In the *Results* panel, choose earlier plans in the **Plan**
+   list or step with **‹ Older** and **Newer ›**.
    **Execute** runs the shown plan on the robot. The line under it says why it is disabled; plans
    marked **can execute** start where the robot is now. *Cancel execution* is not an emergency stop.
 7. **Save** the program under *Waypoints* to run it later with the command-line client."""
@@ -34,7 +36,7 @@ SCENE = """| In the 3D view | Meaning |
 | Blue line | Tool positions along the shown plan, joined by straight lines |
 | Orange line | The same for the plan you compare it with (*What was different*) |
 
-Drag with the mouse to turn the view, right-drag to move it, scroll to zoom. **Reset camera** brings
+Drag with the mouse to turn the view, right-drag to move it, scroll to zoom. **Reset view** brings
 back the starting viewpoint."""
 
 PROFILES = """A **profile** is a named set of planner settings. Each waypoint (move) and the program have a
@@ -45,7 +47,7 @@ profile name, and every task of the pipeline looks up those two names.
 - A name with no entry gets Tesseract's built-in defaults, **not** your `DEFAULT` entry.
 - OMPL keeps its collision settings in its move profile, TrajOpt in its composite profile.
 
-The **Profiles** tab follows the pipeline: one folder per task, in the order the tasks run, with
+The **Profile** panel follows the pipeline: one folder per task, in the order the tasks run, with
 the move profile first and then the program profile. **(14 set)** in a folder's title: the chosen
 names set 14 options there; the rest are Tesseract defaults.
 
@@ -74,7 +76,7 @@ FAILURES = """| You see | Likely cause | Try |
 | `DiscreteContactCheckTask: Contact(s) found` | The finished path touches something; the message names the two parts | Move the waypoint, raise the collision margin in the profile, or change pipeline. With OMPL, plan again |
 | *No IK solution* | The pose is out of reach | Move the waypoint closer |
 | *Every IK solution collides* | The tool pose puts the arm into something | Move or turn the waypoint |
-| *undefined profile(s)* | A waypoint names a profile the file does not have | Pick another profile, or create a profile with that name in the Profiles tab |
+| *undefined profile(s)* | A waypoint names a profile the file does not have | Pick another profile, or create a profile with that name in the Profile panel |
 | *no joint state yet* | The robot (or mock) is not publishing | Start it |"""
 
 WORDS = """| Word | Meaning |
@@ -86,11 +88,11 @@ WORDS = """| Word | Meaning |
 | Pin | Turn a Cartesian waypoint into the joint angles you chose |
 | Profile / pipeline | How to plan / which steps run (see above) |"""
 
-# (title, text, open at first)
-SECTIONS: Tuple[Tuple[str, str, bool], ...] = (
-    ('Your first plan', FIRST_PLAN, True),
-    ('What you see in 3D', SCENE, False),
-    ('Profiles in short', PROFILES, False),
-    ('When planning fails', FAILURES, False),
-    ('Words used here', WORDS, False),
+# (title, text)
+SECTIONS: Tuple[Tuple[str, str], ...] = (
+    ('Your first plan', FIRST_PLAN),
+    ('What you see in 3D', SCENE),
+    ('Profiles in short', PROFILES),
+    ('When planning fails', FAILURES),
+    ('Words used here', WORDS),
 )

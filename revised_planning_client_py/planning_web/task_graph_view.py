@@ -26,7 +26,7 @@ class TaskGraphView:
         self._session = session
         self._shown = None   # the plan result in the table
         self._graph = task_graph.TaskGraph()
-        self.folder = gui.add_folder('Task graph', expand_by_default=False, visible=False)
+        self.folder = gui.add_folder('Task graph', visible=False)
         with self.folder:
             self.open_btn = gui.add_button('Open task graph',
                                            hint='Every step of the pipeline and the edges between them')

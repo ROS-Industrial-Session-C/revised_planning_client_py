@@ -1,5 +1,8 @@
-"""The browser UI around the shared planning session: the 3D view, the panel on the right and the
-guide on the left.
+"""The browser UI around the shared planning session: the 3D view, the guide docked on the left, the
+panels docked on the right and the floating box with Plan.
+
+All docked panels start collapsed to a strip with their name. The sections inside the panels on
+the right start open, except the long ones (see ProfileForm and the profiles' YAML).
 
 Threads: Viser calls the widget callbacks on its own threads and ROS replies arrive on the executor
 thread; both only ``post`` work. Everything that touches the session or the widgets runs in
@@ -23,6 +26,10 @@ from revised_planning_client_py.planning_web.style import STYLE
 
 SCENE_PERIOD = 0.25   # s between updates of the live robot
 NOTICE_SECONDS = 8.0
+PLAN_BOX_WIDTH = 340
+# The panels on the right, from left to right in the order they are used (Scene: only now and
+# then). It is also the order they are docked in.
+RIGHT_PANELS = ('Program', 'Waypoint', 'Profile', 'Results', 'Analysis', 'Scene')
 
 
 class WebApp:
@@ -52,29 +59,44 @@ class WebApp:
     def _build(self) -> None:
         server, gui, s = self.server, self.server.gui, self.session
         gui.configure_theme(control_width='large')
+        # The main panel is the floating box: what is needed whichever panels are open.
         gui.add_html(STYLE)
+        tabs = self._add_panels()
+        self.plan_panel = PlanPanel(server, s, self.post, self._guarded, self._notify, self.link_poses.get,
+                                    self._why_not_plan, tabs['Results'], tabs['Analysis'])
         self.status_md = gui.add_markdown('connecting…')
-        self.camera_btn = gui.add_button('Reset camera', color='gray', hint='Turns your view back to the '
+        self.view_btn = gui.add_button('Reset view', color='gray', hint='Turns your view back to the '
                                          'starting viewpoint. It changes nothing else.')
+        gui.main_panel.float(x=-15, y=-15)
+        gui.main_panel.set_width(PLAN_BOX_WIDTH)
         self.guide = GuidePanel(server, s.program.pipeline)
-        # Above the tabs: always at the same place, however long a program gets.
-        with gui.add_folder('Plan and preview'):
-            self.plan_panel = PlanPanel(server, s, self.post, self._guarded, self._notify, self.link_poses.get,
-                                        self._why_not_plan)
-        tabs = gui.add_tab_group()
-        with tabs.add_tab('Program'):
-            self.program_tab = ProgramTab(server, s, self.post, self._guarded, self._notify)
-        with tabs.add_tab('Profiles'):
+        with tabs['Program']:
+            self.program_tab = ProgramTab(server, s, self.post, self._guarded, self._notify, tabs['Waypoint'])
+        with tabs['Profile']:
             self.profiles = ProfilesPanel(server, s, self.post, self._guarded, self._notify,
                                           lambda: self.geometry_links)
-        with tabs.add_tab('Scene'):
+        with tabs['Scene']:
             self.scene_panel = ScenePanel(server, s, self.post, self._guarded, self._notify, self.link_poses)
         self.waypoint_info = self.program_tab.waypoint_info
 
-        @self.camera_btn.on_click
+        @self.view_btn.on_click
         def _(event):
             if event.client is not None:
                 self.post(lambda: self._aim(event.client))
+
+    def _add_panels(self) -> Dict[str, object]:
+        """The empty panels on the right, collapsed; returns what each is filled through. Each opens
+        at Viser's width for a docked column (set_width cannot set one column of several)."""
+        tabs = {}
+        for name in RIGHT_PANELS:
+            panel = self.server.gui.add_panel()
+            tabs[name] = panel.add_tab(name)
+            # A collapsed panel or box is not on the page, nor is a stylesheet in it: each has one.
+            with tabs[name]:
+                self.server.gui.add_html(STYLE)
+            panel.dock_right()
+            panel.minimize()
+        return tabs
 
     def _why_not_plan(self) -> str:
         if self.profiles.has_pending():

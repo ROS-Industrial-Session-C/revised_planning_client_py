@@ -33,7 +33,7 @@ class JointPlots:
         self._session = session
         self._shown = None
         self._plots = []
-        self.folder = self._gui.add_folder('Joint plots', expand_by_default=False, visible=False)
+        self.folder = self._gui.add_folder('Joint plots', visible=False)
         with self.folder:
             self.joint_dd = self._gui.add_dropdown('Joint', ['—'])
             self.limits_cb = self._gui.add_checkbox('Show limits', True,

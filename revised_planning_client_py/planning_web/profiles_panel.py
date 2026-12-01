@@ -1,4 +1,4 @@
-"""The Profiles tab, in the order of the chosen pipeline: the waypoint's move profile name and the
+"""The Profile panel, in the order of the chosen pipeline: the waypoint's move profile name and the
 program profile name, then one folder per task with the move profile and the program profile that
 the task reads under those names. A change is applied as soon as it is made."""
 
@@ -75,7 +75,7 @@ class ProfilesPanel:
         self.tasks_box = gui.add_folder(None)
         with gui.add_folder('These entries as YAML', expand_by_default=False):
             self.yaml_md = gui.add_markdown('')
-        with gui.add_folder('Profiles file', expand_by_default=False):
+        with gui.add_folder('Profiles file'):
             self.save_txt = gui.add_text('Save as', 'tuned', hint='profiles/<name>_profile.yaml')
             self.save_btn = gui.add_button('Save profiles file')
             self.revert_btn = gui.add_button('Revert to the file', color='red')
@@ -367,11 +367,9 @@ class ProfilesPanel:
             folder.remove()
         self._folders, self._forms = [], {}
         tasks = tasks_of(groups_for(self._session.program.pipeline))
-        opened = next((task for task, _ in tasks if task.endswith('MotionPlannerTask')), None)
         for number, (task, own) in enumerate(tasks, 1):
             with self.tasks_box:
-                folder = self._gui.add_folder(_task_label(number, task, own, by_key),
-                                              expand_by_default=task == opened)
+                folder = self._gui.add_folder(_task_label(number, task, own, by_key))
             self._folders.append((folder, number, task, own))
             with folder:
                 drawn = 0

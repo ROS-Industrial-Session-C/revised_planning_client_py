@@ -111,24 +111,26 @@ After changing the UI's Python code, run `scripts/planning.sh web`. After changi
 ## Your first plan
 
 1. Run `scripts/planning.sh ready`.
-2. In the **Program** tab, open `three_waypoints`.
-3. Keep `TrajOptPipeline` selected and press **Plan**.
+2. Click **Program** on the right and open `three_waypoints`.
+3. Keep `TrajOptPipeline` selected and press **Plan** in the box at the bottom right.
 4. Press **▶ Play** to watch the planned motion.
 
-The **Guide** panel on the left explains pipelines, profiles and what you see in 3D.
+The panels start closed. Click a name on a side strip to open one. **Guide**, on the left, explains
+pipelines, profiles and what you see in 3D.
 
 ## What is where
 
+The panels on the right are in the order you use them, from left to right. **Scene** is last.
+
 | Place | What you can do |
 |---|---|
-| **Program** tab | Choose the robot group, IK solver and pipeline. Add, edit, open and save waypoints. |
-| **Profiles** tab | Change the planner settings, in pipeline order. |
-| **Scene** tab | Add, move and remove boxes, spheres and cylinders. Save or load one object per file in `scenes/`. |
-| **Plan and preview** | Plan, play back and compare earlier plans. |
-| ↳ **Execute** | Run the shown plan on the robot. |
-| ↳ **Plan check** | Run Tesseract's trajectory collision check and see each contact in 3D. |
-| ↳ **Joint plots** | Position, velocity and acceleration of each joint, with limits. |
-| ↳ **Task graph** | Which pipeline steps ran, how long they took and what failed. |
+| Box at the bottom right | Plan, play back the motion, read the status and reset the view. |
+| **Program** panel | Choose the robot group, IK solver and pipeline. Open and save programs, and add waypoints. |
+| **Waypoint** panel | Edit the selected waypoint and see how the robot can reach it. |
+| **Profile** panel | Change the planner settings, in pipeline order. |
+| **Results** panel | Choose and compare earlier plans. **Execute** runs the shown plan on the robot. |
+| **Analysis** panel | **Plan check** (Tesseract's trajectory collision check, with each contact in 3D), **Joint plots** (position, velocity and acceleration with limits) and **Task graph** (which pipeline steps ran, how long they took and what failed). |
+| **Scene** panel | Add, move and remove boxes, spheres and cylinders. Save or load one object per file in `scenes/`. |
 
 **Scene changes go to the planning server's live scene, for everyone using it.** Editing is off
 until you tick **Edit scene**. There is no undo.

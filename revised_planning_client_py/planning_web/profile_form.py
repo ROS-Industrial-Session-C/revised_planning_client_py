@@ -105,8 +105,7 @@ class ProfileForm:
             for row in section.rows:
                 self._row(row)
             return
-        folder = self._gui.add_folder(self._section_label(section.title),
-                                      expand_by_default=self._count(section.title) > 0)
+        folder = self._gui.add_folder(self._section_label(section.title), expand_by_default=False)
         with folder:
             heading = ()
             for row in section.rows:
@@ -294,7 +293,7 @@ class ProfileForm:
                 keep(chosen)
                 if not fields.describe(types[kind]):
                     continue  # a planner without parameters
-                folder = gui.add_folder(f'{kind} parameters')
+                folder = gui.add_folder(f'{kind} parameters', expand_by_default=False)
                 keep(folder)  # removes its controls with it
                 with folder:
                     updates = [self._planner_parameter(path, place, kind, parameter)
@@ -423,7 +422,7 @@ class ProfileForm:
         def label() -> str:
             count = len(self._pair_table(configs))
             return f'pair_margins ({count} pair{"s" if count != 1 else ""})' if count else 'pair_margins'
-        folder = self._gui.add_folder(label(), expand_by_default=bool(self._pair_table(configs)))
+        folder = self._gui.add_folder(label(), expand_by_default=False)
         with folder:
             self._pair_editor(configs, titled=False)
         self._updaters.append(lambda _force: put(folder, label=label()))

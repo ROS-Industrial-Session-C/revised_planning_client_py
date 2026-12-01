@@ -4,13 +4,21 @@ A tour of the planning UI. For setup and start commands, see the [README](README
 
 All pictures show the UR5e cell on the mock robot.
 
-![The page: guide on the left, 3D view, controls on the right](images/overview.png)
+![The page with the Guide and Program panels open](images/overview.png)
 
 ## The page
 
-- **Left:** a built-in guide. It also explains each pipeline. Fold it away with `«`.
-- **Middle:** the 3D view. Drag to turn, right-drag to move, scroll to zoom. **Reset camera** goes back.
-- **Right:** **Plan and preview** on top, and the **Program**, **Profiles** and **Scene** tabs below.
+- **Left:** a built-in guide. It also explains each pipeline.
+- **Middle:** the 3D view. Drag to turn, right-drag to move, scroll to zoom.
+- **Right:** the **Program**, **Waypoint**, **Profile**, **Results**, **Analysis** and **Scene** panels,
+  in the order you use them.
+- **Box at the bottom right:** **Plan**, playback, the status line and **Reset view**, which goes back
+  to the starting viewpoint.
+
+All side panels start closed. Click the name on a strip to open one, and `»` (or `«` for the guide)
+to close it. Several can be open at once, and you can drag an edge to make them wider. Most sections
+inside the right-hand panels start open. The guide's sections, the groups of settings in **Profile**
+and **These entries as YAML** start closed.
 
 | In the 3D view | Meaning |
 |---|---|
@@ -21,26 +29,26 @@ All pictures show the UR5e cell on the mock robot.
 | Purple object | A scene object that was added |
 | Orange see-through robot | The contact you picked in Plan check |
 
-## Program
+## Program and Waypoint
 
-![A program with three waypoints, one selected](images/program.png)
+![A program with three waypoints, the first one selected](images/program.png)
 
-- Pick the group, IK solver and pipeline under **Robot and planner**.
+- In **Program**, pick the group, IK solver and pipeline under **Robot and planner**.
 - Open a saved program, or add **+ Cartesian waypoint** or **+ Joint waypoint**.
-- Move a Cartesian waypoint by dragging its handle, or type a pose and press **Apply pose**.
+- Select a waypoint to edit it in **Waypoint**. Drag its handle, or type a pose and press **Apply pose**.
 - **Save the program** writes a Python file to `programs/`. It only overwrites files the page wrote.
 
 For a Cartesian waypoint, **What the robot does here** lists the ways the arm can reach the pose.
 
-<img src="images/ik-solutions.png" alt="The IK solutions of a waypoint" width="340">
+<img src="images/ik-solutions.png" alt="The IK solutions of a waypoint" width="300">
 
 This is a preview. The planner may choose another one. **Pin this solution** if you need that one.
 
-## Profiles
+## Profile
 
-<img src="images/profiles.png" alt="The Profiles tab" width="340">
+<img src="images/profiles.png" alt="The Profile panel" width="300">
 
-Profiles are the planner settings. The tab has one folder for each pipeline step, in the order they
+Profiles are the planner settings. The panel has one folder for each pipeline step, in the order they
 run. Names are the same as in Tesseract and the profiles YAML.
 
 - Every option is shown. `●` marks the ones set in the profile.
@@ -50,13 +58,14 @@ run. Names are the same as in Tesseract and the profiles YAML.
 
 Hover over a name or option to see what it does.
 
-## Plan and preview
+## Plan and results
 
 ![Playing back a plan](images/plan-and-play.gif)
 
-Press **Plan**, then **▶ Play**. Planning starts from where the robot is now and moves nothing.
+Press **Plan** in the box at the bottom right, then **▶ Play**, which appears once there is a motion to
+play. Planning starts from where the robot is now and moves nothing.
 
-Every plan stays in the **Plan** list until the page restarts. **What was different** compares two of
+Every plan stays in the **Plan** list of the **Results** panel until the page restarts. **What was different** compares two of
 them, including changed settings and scene changes.
 
 ## Execute
@@ -65,7 +74,7 @@ Allow execution first (mock only, see the [README](README.md#execute-on-the-mock
 
 <img src="images/execute-confirm.png" alt="The confirmation before a motion" width="340">
 
-**Execute** runs the plan you are looking at, after you confirm. Older plans work too, as long as:
+**Execute**, in **Results**, runs the plan you are looking at, after you confirm. Older plans work too, as long as:
 
 - the robot is where the plan starts,
 - the scene hasn't changed since planning, and
@@ -82,7 +91,7 @@ why.
 
 ![A contact between the gripper and a box, shown in 3D](images/plan-check.png)
 
-This runs Tesseract's trajectory collision check on the shown plan, in the scene as it is now.
+In **Analysis**. This runs Tesseract's trajectory collision check on the shown plan, in the scene as it is now.
 
 - Choose the check `type`, margin, segment length and `exit_condition`. They start from the plan's
   own contact check settings, and your changes aren't saved.
@@ -94,16 +103,16 @@ not make an old plan executable again.
 
 ## Joint plots
 
-<img src="images/joint-plots.png" alt="Position, velocity and acceleration of one joint" width="340">
+<img src="images/joint-plots.png" alt="Position, velocity and acceleration of one joint" width="300">
 
-The planned position, velocity and acceleration of one joint. The dashed lines are the limits loaded
+In **Analysis**. The planned position, velocity and acceleration of one joint. The dashed lines are the limits loaded
 in Tesseract. These are planned values, not measurements.
 
 ## Task graph
 
-<img src="images/task-graph-table.png" alt="The steps that ran, with times" width="340">
+<img src="images/task-graph-table.png" alt="The steps that ran, with times" width="300">
 
-The steps that ran, with their time and message. **Open task graph** shows the whole pipeline:
+In **Analysis**: the steps that ran, with their time and message. **Open task graph** shows the whole pipeline:
 
 ![The task graph of a TrajOptPipeline plan](images/task-graph.png)
 

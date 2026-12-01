@@ -1,4 +1,4 @@
-"""The Scene tab: the objects added to the planning server's environment (ADD_LINK boxes, spheres
+"""The Scene panel: the objects added to the planning server's environment (ADD_LINK boxes, spheres
 and cylinders): add, move (CHANGE_JOINT_ORIGIN), remove (REMOVE_LINK), and the files of scenes/.
 
 Every change goes into the server's live environment, for every client. Editing is off until
@@ -77,7 +77,7 @@ class ScenePanel:
             self.new_position_v = gui.add_vector3('position ', NEW_POSITION, step=0.001, hint='m, in the parent link')
             self.new_rpy_v = gui.add_vector3('rpy', (0.0, 0.0, 0.0), step=1.0, hint='roll, pitch, yaw in degrees')
             self.add_btn = gui.add_button('Add object', color='green', hint='ADD_LINK with a fixed joint')
-        with gui.add_folder('Scene files', expand_by_default=False):
+        with gui.add_folder('Scene files'):
             gui.add_markdown("The project's `scenes/*.yaml` (one object each, as `modify_scene_client` "
                              'reads them). The format is the project\'s, not Tesseract\'s.')
             self.file_dd = gui.add_dropdown('File', [NONE])

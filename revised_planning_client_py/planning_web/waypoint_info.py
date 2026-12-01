@@ -24,10 +24,10 @@ class WaypointInfo:
         self.pin_btn = gui.add_button('Pin this solution', visible=False,
                                       hint='Make it a joint target: the preview becomes exact')
         self.solutions_md = gui.add_markdown('')
-        self.legend_folder = gui.add_folder('How to read the table', expand_by_default=False, visible=False)
+        self.legend_folder = gui.add_folder('How to read the table', visible=False)
         with self.legend_folder:
             self.legend_md = gui.add_markdown('')
-        with gui.add_folder('What the chosen pipeline does here', expand_by_default=False):
+        with gui.add_folder('What the chosen pipeline does here'):
             self.help_md = gui.add_markdown('')
 
         @self.solution_dd.on_update

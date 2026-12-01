@@ -50,7 +50,7 @@ class PlanCheckView:
         self._markers = []
         self._form_of = None       # the plan record the settings boxes are filled for
         self._result_of = None     # the check whose contacts are listed
-        self.folder = gui.add_folder('Plan check', expand_by_default=False, visible=False)
+        self.folder = gui.add_folder('Plan check', visible=False)
         with self.folder:
             self.type_dd = gui.add_dropdown('type', list(plan_check.CHECK_TYPES), initial_value='LVS_DISCRETE')
             self.margin_nr = gui.add_number('default_margin', 0.0, step=0.001,

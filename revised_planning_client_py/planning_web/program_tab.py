@@ -1,5 +1,5 @@
-"""The Program tab: robot and planner, opening a program, the waypoints, the selected waypoint and
-what the robot does there."""
+"""The Program panel (robot and planner, opening a program, the waypoints) and the Waypoint panel
+(the selected waypoint and what the robot does there)."""
 
 import math
 from typing import Callable, List
@@ -14,8 +14,10 @@ ROW_COLOR, SELECTED_ROW_COLOR = 'gray', 'yellow'  # yellow as the waypoint's bal
 
 
 class ProgramTab:
-    def __init__(self, server, session, post: Callable, guarded: Callable, notify: Callable):
-        """Draws into the current GUI container."""
+    def __init__(self, server, session, post: Callable, guarded: Callable, notify: Callable,
+                 waypoint_container):
+        """Draws into the current GUI container, and the selected waypoint into
+        ``waypoint_container``."""
         self._server = server
         self._session = session
         self._post = post
@@ -24,10 +26,10 @@ class ProgramTab:
         self._replace_asked = None  # (file, program revision) waiting for a second click on Open
         self._rows: List[object] = []
         self.joint_sliders: List[object] = []
-        self._build()
+        self._build(waypoint_container)
         self._wire()
 
-    def _build(self) -> None:
+    def _build(self, waypoint_container) -> None:
         gui = self._server.gui
         with gui.add_folder('Robot and planner'):
             self.environment_md = gui.add_markdown('')
@@ -56,28 +58,31 @@ class ProgramTab:
                 'Joint values from', [ARM_NOW], hint='What + Joint waypoint starts with')
             self.add_joint_btn = gui.add_button('+ Joint waypoint', hint='Joint angles: reached exactly')
             self.edit_bg = gui.add_button_group('Edit', ('Up', 'Down', 'Duplicate', 'Delete'))
-            self.save_folder = gui.add_folder('Save the program', expand_by_default=False, visible=False)
+            self.save_folder = gui.add_folder('Save the program', visible=False)
             with self.save_folder:
                 self.save_txt = gui.add_text('Save as', '', hint='programs/<name>.py; only files written '
                                              'by the UI are overwritten')
                 self.save_btn = gui.add_button('Save')
 
-        self.selected_folder = gui.add_folder('Selected waypoint', visible=False)
-        with self.selected_folder:
-            self.name_txt = gui.add_text('Name', '')
-            self.type_dd = gui.add_dropdown('Move type', list(MOVE_TYPES))
-            self.profile_dd = gui.add_dropdown('Profile', ['DEFAULT'])
-            self.kind_md = gui.add_markdown('')
-            self.position_vec = gui.add_vector3('Position (m)', (0.0, 0.0, 0.0), step=0.005)
-            self.rpy_vec = gui.add_vector3('Roll pitch yaw (°)', (0.0, 0.0, 0.0), step=1.0)
-            self.apply_pose_btn = gui.add_button('Apply pose')
-            self.joint_folder = gui.add_folder('Joints (°)')
-            self.apply_joints_btn = gui.add_button('Apply joints')
-            self.unpin_btn = gui.add_button('Unpin (back to the tool pose)')
+        with waypoint_container:
+            self.no_waypoint_md = gui.add_markdown('No waypoint is selected. Add or select one\n'
+                                                   'in the *Program* panel.')
+            self.selected_folder = gui.add_folder('Selected waypoint', visible=False)
+            with self.selected_folder:
+                self.name_txt = gui.add_text('Name', '')
+                self.type_dd = gui.add_dropdown('Move type', list(MOVE_TYPES))
+                self.profile_dd = gui.add_dropdown('Profile', ['DEFAULT'])
+                self.kind_md = gui.add_markdown('')
+                self.position_vec = gui.add_vector3('Position (m)', (0.0, 0.0, 0.0), step=0.005)
+                self.rpy_vec = gui.add_vector3('Roll pitch yaw (°)', (0.0, 0.0, 0.0), step=1.0)
+                self.apply_pose_btn = gui.add_button('Apply pose')
+                self.joint_folder = gui.add_folder('Joints (°)')
+                self.apply_joints_btn = gui.add_button('Apply joints')
+                self.unpin_btn = gui.add_button('Unpin (back to the tool pose)')
 
-        self.robot_folder = gui.add_folder('What the robot does here', visible=False)
-        with self.robot_folder:
-            self.waypoint_info = WaypointInfo(self._server, self._session, self._post, self._guarded)
+            self.robot_folder = gui.add_folder('What the robot does here', visible=False)
+            with self.robot_folder:
+                self.waypoint_info = WaypointInfo(self._server, self._session, self._post, self._guarded)
 
     def _wire(self) -> None:
         s = self._session
@@ -238,6 +243,7 @@ class ProgramTab:
     def refresh_selected(self) -> None:
         s = self._session
         move = s.program.moves[s.selected] if s.selected is not None and s.selected < len(s.program.moves) else None
+        self.no_waypoint_md.visible = move is None
         self.selected_folder.visible = move is not None
         self.robot_folder.visible = move is not None
         if move is None:

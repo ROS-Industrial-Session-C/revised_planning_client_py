@@ -1,8 +1,10 @@
 """The browser UI around the shared planning session: the 3D view, the guide docked on the left, the
-panels docked on the right and the floating box with Plan.
+panels docked on the right, the floating box with Plan and the playback, and the floating bars
+Execute and Publish Plan.
 
-All docked panels start collapsed to a strip with their name. The sections inside the panels on
-the right start open, except the long ones (see ProfileForm and the profiles' YAML).
+At the start the Program panel is open, the other docked panels are collapsed to a strip with
+their name and the floating bars are collapsed. Reset view moves only the camera back. In the
+Profile and Results panels every section starts closed.
 
 Threads: Viser calls the widget callbacks on its own threads and ROS replies arrive on the executor
 thread; both only ``post`` work. Everything that touches the session or the widgets runs in
@@ -27,9 +29,20 @@ from revised_planning_client_py.planning_web.style import STYLE
 SCENE_PERIOD = 0.25   # s between updates of the live robot
 NOTICE_SECONDS = 8.0
 PLAN_BOX_WIDTH = 340
+PROGRAM_WIDTH = 446  # pixels; the other panels on the right open at the width of their column
+BAR_WIDTH = 300      # of the floating bars Execute and Publish Plan
+# The floating bars, one below the other at the top right: pixels from the top. The first covers
+# the others while it is open.
+BARS = {'Execute': 15, 'Publish Plan': 45}
 # The panels on the right, from left to right in the order they are used (Scene: only now and
 # then). It is also the order they are docked in.
-RIGHT_PANELS = ('Program', 'Waypoint', 'Profile', 'Results', 'Analysis', 'Scene')
+RIGHT_PANELS = ('Program', 'Profile', 'Results', 'Plan Result Analysis', 'Scene')
+OPEN_AT_START = 'Program'
+# The camera, in m from the base of the planning group, along the world's axes: where it is and
+# what it looks at (with Viser's 75° field of view).
+VIEW_FROM = (-1.22, -2.47, 1.18)
+VIEW_AT = (-0.07, 0.03, 0.29)
+USUAL_BASE = (0.0, 0.0, 0.84)  # until the base's pose has arrived
 
 
 class WebApp:
@@ -62,16 +75,21 @@ class WebApp:
         # The main panel is the floating box: what is needed whichever panels are open.
         gui.add_html(STYLE)
         tabs = self._add_panels()
+        bars = self._add_bars()
+        self._arrange()
         self.plan_panel = PlanPanel(server, s, self.post, self._guarded, self._notify, self.link_poses.get,
-                                    self._why_not_plan, tabs['Results'], tabs['Analysis'])
+                                    self._why_not_plan, results=tabs['Results'],
+                                    analysis=tabs['Plan Result Analysis'], execution=bars['Execute'][1],
+                                    publishing=bars['Publish Plan'][1],
+                                    show_execution=bars['Execute'][0].expand)
         self.status_md = gui.add_markdown('connecting…')
         self.view_btn = gui.add_button('Reset view', color='gray', hint='Turns your view back to the '
                                          'starting viewpoint. It changes nothing else.')
         gui.main_panel.float(x=-15, y=-15)
         gui.main_panel.set_width(PLAN_BOX_WIDTH)
-        self.guide = GuidePanel(server, s.program.pipeline)
+        self.guide = GuidePanel(server, s.program.pipeline, self.post)
         with tabs['Program']:
-            self.program_tab = ProgramTab(server, s, self.post, self._guarded, self._notify, tabs['Waypoint'])
+            self.program_tab = ProgramTab(server, s, self.post, self._guarded, self._notify)
         with tabs['Profile']:
             self.profiles = ProfilesPanel(server, s, self.post, self._guarded, self._notify,
                                           lambda: self.geometry_links)
@@ -85,18 +103,41 @@ class WebApp:
                 self.post(lambda: self._aim(event.client))
 
     def _add_panels(self) -> Dict[str, object]:
-        """The empty panels on the right, collapsed; returns what each is filled through. Each opens
-        at Viser's width for a docked column (set_width cannot set one column of several)."""
-        tabs = {}
+        """The empty panels on the right; returns what each is filled through."""
+        self._panels, tabs = {}, {}
         for name in RIGHT_PANELS:
-            panel = self.server.gui.add_panel()
+            panel = self._panels[name] = self.server.gui.add_panel()
             tabs[name] = panel.add_tab(name)
             # A collapsed panel or box is not on the page, nor is a stylesheet in it: each has one.
             with tabs[name]:
                 self.server.gui.add_html(STYLE)
-            panel.dock_right()
-            panel.minimize()
         return tabs
+
+    def _add_bars(self) -> Dict[str, tuple]:
+        """The empty floating bars; name -> (the panel, what it is filled through)."""
+        self._bars = {}
+        bars = {}
+        for name in reversed(BARS):  # the one made last is on top: the first
+            panel = self._bars[name] = self.server.gui.add_panel()
+            tab = panel.add_tab(name)
+            with tab:
+                self.server.gui.add_html(STYLE)
+            bars[name] = (panel, tab)
+        return bars
+
+    def _arrange(self) -> None:
+        """Where the panels on the right and the bars are at the start."""
+        for name, panel in self._panels.items():
+            panel.dock_right()
+            if name == OPEN_AT_START:
+                panel.expand()
+            else:
+                panel.minimize()
+        # Viser gives a width to every column on this side: the others open at it too.
+        self._panels[OPEN_AT_START].set_width(PROGRAM_WIDTH)
+        for name, y in BARS.items():
+            self._bars[name].float(x=-15, y=y, width=BAR_WIDTH)
+            self._bars[name].minimize()
 
     def _why_not_plan(self) -> str:
         if self.profiles.has_pending():
@@ -104,12 +145,12 @@ class WebApp:
         return ''
 
     def _aim(self, client) -> None:
-        """Camera on the work area: the group's base, seen from the front and above."""
+        """The starting camera, around the group's base."""
         base = self.link_poses.get(self.session.group.base_link) if self.session.group else None
-        x, y, z = base.position if base else (0.0, 0.0, 0.8)
+        origin = base.position if base else USUAL_BASE
         client.camera.up_direction = (0.0, 0.0, 1.0)
-        client.camera.position = (x + 1.6, y - 1.6, z + 1.1)
-        client.camera.look_at = (x, y, z + 0.3)
+        client.camera.position = tuple(o + d for o, d in zip(origin, VIEW_FROM))
+        client.camera.look_at = tuple(o + d for o, d in zip(origin, VIEW_AT))
 
     # ------------------------------------------------------------------
     # Loop

@@ -974,7 +974,7 @@ class Session:
     def _send_state_blocker(self, record: Optional[PlanRecord]) -> str:
         """What stops sending, apart from the topic."""
         if self.sending is not None:
-            return f'plan #{self.sending} is being sent'
+            return f'plan #{self.sending} is being published'
         if self.planning:
             return 'planning is in progress'
         if self.robot_moving():
@@ -990,7 +990,7 @@ class Session:
             return why
         topic = self.sender.state
         if topic.topic != self.sender.requested:
-            return 'the send topic is being set'
+            return 'the topic is being set'
         if topic.problem:
             return topic.problem
         return '' if topic.subscribers else f"no subscriber on '{topic.topic}'"
@@ -1004,9 +1004,9 @@ class Session:
         topic = full_name(topic)
         why = self.send_blocker(record)
         if not why and topic != self.sender.state.topic:
-            why = 'the send topic changed since you confirmed'
+            why = 'the chosen topic changed since you confirmed'
         if why:
-            self._end_send('refused', f'plan #{number} was not sent: {why}')
+            self._end_send('refused', f'plan #{number} was not published: {why}')
             return
         self.sending = number  # claimed at once: a second press is refused while the scene is read
         epoch = self._scene_epoch
@@ -1016,7 +1016,7 @@ class Session:
             self.sending = None
             if outcome != 'refused':
                 self.last_sent = f'plan #{number} at {time.strftime("%H:%M:%S")}: {text}'
-            self._end_send(outcome, f'plan #{number}{" was not sent" if outcome == "refused" else ""}: {text}')
+            self._end_send(outcome, f'plan #{number}{" was not published" if outcome == "refused" else ""}: {text}')
 
         def checked(stamp, error):
             self.sending = None
@@ -1024,7 +1024,7 @@ class Session:
                 self.scene_stamp = stamp
                 why = error or self._send_state_blocker(record)
             else:
-                why = 'the scene was changed while Send was checking'
+                why = 'the scene was changed during the check before publishing'
             if why:
                 done('refused', why)
                 return

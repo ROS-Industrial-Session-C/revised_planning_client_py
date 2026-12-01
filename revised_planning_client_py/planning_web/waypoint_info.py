@@ -14,12 +14,13 @@ def degrees(values) -> str:
 
 
 class WaypointInfo:
-    def __init__(self, server, session, post: Callable, guarded: Callable):
-        """Draws into the current GUI container."""
+    def __init__(self, server, session, post: Callable, guarded: Callable, warnings_in):
+        """Draws into the current GUI container, and the warnings into ``warnings_in``."""
         gui = server.gui
         self._session = session
         self.preview_md = gui.add_markdown('')
-        self.warning_md = gui.add_markdown('')
+        with warnings_in:
+            self.warning_md = gui.add_markdown('')
         self.solution_dd = gui.add_dropdown('Show solution', [NONE], visible=False)
         self.pin_btn = gui.add_button('Pin this solution', visible=False,
                                       hint='Make it a joint target: the preview becomes exact')

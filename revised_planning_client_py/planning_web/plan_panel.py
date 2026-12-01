@@ -1,6 +1,7 @@
-"""Planning and its feedback, playing the shown plan (both in the floating box), choosing one of
-the plans of this session, its tool path (and that of a plan compared with it), what it was and
-its analysis (the Results and Analysis panels)."""
+"""Planning and its feedback and playing the shown plan (both in the floating box), choosing one of
+the plans of this session, its tool path (and that of a plan compared with it) and what it was
+(the Results panel), executing and publishing it (their floating bars) and its analysis (the
+Plan Result Analysis panel)."""
 
 import math
 import time
@@ -47,10 +48,12 @@ def neighbour(numbers: int, shown: Optional[int], newer: bool) -> int:
 
 class PlanPanel:
     def __init__(self, server, session, post: Callable, guarded: Callable, notify: Callable,
-                 frame_pose: Callable, blocked: Callable[[], str], results, analysis):
-        """Plan and the playback go into the current GUI container, the plans and their execution
-        into ``results``, the checks, plots and task graph into ``analysis``. ``blocked()``: why
-        planning may not start, or ''."""
+                 frame_pose: Callable, blocked: Callable[[], str], results, analysis, execution, publishing,
+                 show_execution: Callable[[], None]):
+        """Plan and the playback go into the current GUI container, the plans into ``results``,
+        Execute into ``execution``, publishing into ``publishing``, and the checks, plots and task
+        graph into ``analysis``. ``blocked()``: why planning may not start, or ''.
+        ``show_execution()``: open what ``execution`` is in."""
         self._server = server
         self._gui = server.gui
         self._session = session
@@ -70,9 +73,9 @@ class PlanPanel:
         self._drawing_since: Optional[float] = None
         self._executable: frozenset = frozenset()
         self._last_execute = 0.0
-        self._build(results, analysis)
+        self._build(results, analysis, execution, publishing, show_execution)
 
-    def _build(self, results, analysis) -> None:
+    def _build(self, results, analysis, execution, publishing, show_execution) -> None:
         gui = self._gui
         self.plan_btn = gui.add_button('Plan', color='green', hint='Plans only: nothing is executed')
         self.cancel_btn = gui.add_button('Cancel planning', color='red', visible=False)
@@ -80,20 +83,23 @@ class PlanPanel:
         self.play_btn = gui.add_button('▶ Play', disabled=True, visible=False)
         self.state_slider = gui.add_slider('Trajectory state', 0, 1, 1, 0, disabled=True, visible=False)
         self.time_md = gui.add_markdown('')
+        self.options_folder = gui.add_folder('Playback options', visible=False, expand_by_default=False)
+        with self.options_folder:
+            self.speed_dd = gui.add_dropdown('Play speed', list(SPEEDS), initial_value='1× (planned time)')
+            self.loop_cb = gui.add_checkbox('Loop', False)
+            self.path_cb = gui.add_checkbox('Tool path', True,
+                                            hint='The tool positions of the states, joined by straight lines')
+        with execution:
+            self.executor_md = gui.add_markdown('')
+            self.execute = ExecutePanel(self._server, self._session, self._post, self._guarded, self._notify,
+                                        show_execution)
+        with publishing:
+            self.send = SendPanel(self._server, self._session, self._post, self._guarded, self._notify)
         with results:
             self.plan_md = gui.add_markdown('Nothing planned yet.')
             self.choose_dd = gui.add_dropdown('Plan', [NONE_SHOWN], visible=False,
                                               hint='Every plan of this session, newest first')
             self.step_bg = gui.add_button_group('Step', (OLDER, NEWER), visible=False)
-            self.executor_md = gui.add_markdown('')
-            self.execute = ExecutePanel(self._server, self._session, self._post, self._guarded, self._notify)
-            self.send = SendPanel(self._server, self._session, self._post, self._guarded, self._notify)
-            self.options_folder = gui.add_folder('Playback options', visible=False)
-            with self.options_folder:
-                self.speed_dd = gui.add_dropdown('Play speed', list(SPEEDS), initial_value='1× (planned time)')
-                self.loop_cb = gui.add_checkbox('Loop', False)
-                self.path_cb = gui.add_checkbox('Tool path', True,
-                                                hint='The tool positions of the states, joined by straight lines')
             self.info = PlanInfo(self._server, self._session, self._post, self._guarded, self._draw_paths)
         with analysis:
             self.empty_analysis_md = gui.add_markdown('Plan first. The checks, plots and task graph of the\n'
@@ -257,7 +263,7 @@ class PlanPanel:
         self.step_bg.visible = len(history.records) > 1
         held = history.last_published()
         self.executor_md.content = '' if held is None else (
-            f'The executor\'s `~/execute` service would run **#{held.number}** (the last one sent), '
+            f'The executor\'s `~/execute` service would run **#{held.number}** (the last one it was given), '
             'whichever you preview. **Execute** runs the shown plan.')
 
     def _can_execute(self) -> frozenset:

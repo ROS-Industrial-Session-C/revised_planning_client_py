@@ -43,13 +43,15 @@ def confirmation(record: PlanRecord, state, joints) -> str:
 
 
 class ExecutePanel:
-    def __init__(self, server, session, post: Callable, guarded: Callable, notify: Callable):
-        """Draws into the current GUI container."""
+    def __init__(self, server, session, post: Callable, guarded: Callable, notify: Callable,
+                 show: Callable[[], None]):
+        """Draws into the current GUI container. ``show()``: open what it is in."""
         gui = server.gui
         self._session = session
         self._post = post
         self._guarded = guarded
         self._notify = notify
+        self._show = show
         self.execute_btn = gui.add_button('Execute', color='orange', disabled=True,
                                           hint='Runs the shown plan on the robot, after a confirmation')
         self.cancel_btn = gui.add_button('Cancel execution', color='red', visible=False, hint=CANCEL_HINT)
@@ -91,6 +93,8 @@ class ExecutePanel:
         visible = running is not None or (state is not None and state.executing)
         if self.cancel_btn.visible != visible:
             self.cancel_btn.visible = visible
+            if visible:  # a motion started: Cancel execution must not be in a closed bar
+                self._show()
 
     def confirm(self, client) -> None:
         """Ask the user who pressed Execute; only their confirmation starts the motion."""

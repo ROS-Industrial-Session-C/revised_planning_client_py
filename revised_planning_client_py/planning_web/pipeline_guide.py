@@ -60,12 +60,16 @@ CHOOSE = """| You want | Pipeline |
 | A tool path, `LINEAR` moves | `CartesianPipeline` |
 | Joint solutions with the least travel | `DescartesFPipeline` |"""
 
-STEPS = """- **MinLengthTask:** adds waypoints between yours until there are `min_length`. No collision check.
-- **…MotionPlannerTask:** the planner.
-- **DiscreteContactCheckTask:** checks the finished path. A contact fails the plan.
-- **IterativeSplineParameterizationTask:** adds the times and velocities.
+STEPS = """In the order they run. If one fails, the plan fails.
 
-If a step fails, the plan fails."""
+- **MinLengthTask:** adds waypoints between yours until there are `min_length` (10). Straight in joint
+  space for `FREESPACE`; for `LINEAR` the tool pose is also placed on the straight line. No collision
+  check and no optimisation.
+- **…MotionPlannerTask:** the planner (OMPL, TrajOpt, TrajOpt IFOPT or Descartes). `FreespacePipeline`
+  and `CartesianPipeline` run two in turn.
+- **DiscreteContactCheckTask:** checks the finished path and changes nothing. A contact fails the plan.
+- **IterativeSplineParameterizationTask:** adds times, velocities and accelerations within the joint
+  limits."""
 
 VARIANTS = """- **`…IfoptPipeline`:** TrajOpt IFOPT in place of TrajOpt, with its own namespace and `trajopt_ifopt_*` profiles.
 - **`DescartesD…`:** the double version of Descartes; it reads the `…_double` profiles, `F` the `…_float` ones.

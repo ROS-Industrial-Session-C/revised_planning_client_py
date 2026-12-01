@@ -1,6 +1,6 @@
-"""Send the shown plan to a topic as a trajectory_msgs/JointTrajectory: the topic, why it is
-possible or not, the confirmation and what happened. A plain ROS publish: the receiver decides
-what to do with it."""
+"""Publish Plan: publish the shown plan on a topic as a trajectory_msgs/JointTrajectory. The topic,
+why it is possible or not, the confirmation and what happened. A plain ROS publish: the receiver
+decides what to do with it."""
 
 import time
 from typing import Callable, List, Sequence, Tuple
@@ -9,8 +9,16 @@ from revised_planning_client_py.planning_ui.plan_history import PlanRecord
 from revised_planning_client_py.planning_ui.ros.trajectory_sender import full_name
 
 NO_TOPIC = '— none —'
-OUTCOMES = {'sent': ('Sent', 'green'), 'unconfirmed': ('Delivery not confirmed', 'yellow'),
-            'refused': ('Not sent', 'red')}
+OUTCOMES = {'sent': ('Published', 'green'), 'unconfirmed': ('Delivery not confirmed', 'yellow'),
+            'refused': ('Not published', 'red')}
+ABOUT = ("""Publishes the shown plan **once** on the topic you choose. It does not move the robot itself:
+the receiver decides what to do.
+
+**Message type:** `trajectory_msgs/msg/JointTrajectory`
+
+<small>It holds the joint names and one point per state: positions, velocities, accelerations and
+`time_from_start`. `header.frame_id` is the working frame; the time stamp is zero. QoS: reliable,
+volatile, depth 1, so a subscriber that starts later gets nothing.</small>""")
 
 
 def topic_options(topics: Sequence[str], *keep: str) -> Tuple[str, ...]:
@@ -31,7 +39,7 @@ def confirmation(record: PlanRecord, topic: str, subscribers: int, warnings: Lis
     for warning in warnings:
         text += f'\n\n⚠ **{warning[:1].upper()}{warning[1:]}.**'
     return text + ('\n\n**The receiver decides what happens, and a robot may move at once.** It must check '
-                   'the trajectory and where the robot is. Sending cannot be undone from this page.')
+                   'the trajectory and where the robot is. Publishing cannot be undone from this page.')
 
 
 class SendPanel:
@@ -43,12 +51,13 @@ class SendPanel:
         self._guarded = guarded
         self._notify = notify
         chosen = session.sender.requested or NO_TOPIC
-        self.topic_dd = gui.add_dropdown('Send topic', topic_options(session.sender.topics, chosen),
+        gui.add_markdown(ABOUT)
+        self.topic_dd = gui.add_dropdown('Topic', topic_options(session.sender.topics, chosen),
                                          initial_value=chosen,
-                                         hint='Where Send publishes the shown plan. To search, press Ctrl+A in '
-                                              'the box and type. JointTrajectory topics are listed first.')
-        self.send_btn = gui.add_button('Send', color='blue', disabled=True,
-                                       hint='Publishes the shown plan on the send topic, after a confirmation')
+                                         hint='Where the plan is published. To search, press Ctrl+A in the box '
+                                              'and type. JointTrajectory topics are listed first.')
+        self.send_btn = gui.add_button('Publish Plan', color='blue', disabled=True,
+                                       hint='Publishes the shown plan on the topic, after a confirmation')
         self.md = gui.add_markdown('')
 
         @self.send_btn.on_click
@@ -71,37 +80,37 @@ class SendPanel:
         record, topic = s.shown_plan, s.sender.state
         blocker = s.send_blocker(record)
         if s.sending is not None:
-            text = f'⏳ Sending plan #{s.sending}…'
+            text = f'⏳ Publishing plan #{s.sending}…'
         elif blocker:
-            text = f'Send is disabled: {blocker}.'
+            text = f'Publish Plan is disabled: {blocker}.'
         else:
             count = topic.subscribers
             text = f'{count} subscriber{"s" if count != 1 else ""} on `{topic.topic}`.'
         if s.last_sent:
-            text += f'\n\nLast sent: {s.last_sent}.'
+            text += f'\n\nLast published: {s.last_sent}.'
         if self.md.content != text:
             self.md.content = text
-        label = f'Send plan #{record.number}' if record is not None else 'Send'
+        label = f'Publish Plan #{record.number}' if record is not None else 'Publish Plan'
         if self.send_btn.label != label:
             self.send_btn.label = label
         if self.send_btn.disabled != bool(blocker):
             self.send_btn.disabled = bool(blocker)
 
     def confirm(self, client) -> None:
-        """Ask the user who pressed Send; only their confirmation publishes."""
+        """Ask the user who pressed Publish Plan; only their confirmation publishes."""
         s = self._session
         record = s.shown_plan
         self._choose()
         blocker = s.send_blocker(record)
         if blocker:
-            self._notify('Not sent', blocker, 'red')
+            self._notify('Not published', blocker, 'red')
             return
         # What the dialog shows is what is sent, whatever the page shows by then.
         number, topic = record.number, s.sender.state.topic
-        with client.gui.add_modal(f'Send plan #{number}?') as modal:
+        with client.gui.add_modal(f'Publish plan #{number}?') as modal:
             client.gui.add_markdown(confirmation(record, topic, s.sender.state.subscribers,
                                                  s.send_warnings(record)))
-            go = client.gui.add_button('Send', color='blue')
+            go = client.gui.add_button('Publish', color='blue')
             back = client.gui.add_button('Back', color='gray')
         pressed = []
 

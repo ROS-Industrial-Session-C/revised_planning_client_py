@@ -13,7 +13,7 @@ def generate_launch_description():
         DeclareLaunchArgument('port', default_value='8080', description='http://localhost:<port>'),
         DeclareLaunchArgument('monitor_namespace', default_value='revised_planning_server'),
         DeclareLaunchArgument('send_trajectory_topic', default_value='',
-                              description='Chosen in the Send topic list at start'),
+                              description='Topic chosen in Publish Plan at start'),
         Node(
             package='revised_planning_client_py',
             executable='planning_web',

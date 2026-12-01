@@ -40,15 +40,17 @@ class PlanInfo:
         """Draws into the current GUI container. ``path_changed()``: the compared plan to draw changed."""
         gui = server.gui
         self._session = session
-        self.reached_folder = gui.add_folder('Reached poses', visible=False)
+        self.reached_folder = gui.add_folder('Reached poses', visible=False, expand_by_default=False)
         with self.reached_folder:
             self.reached_md = gui.add_markdown('')
-        self.changes_folder = gui.add_folder('What was different', visible=False)
+        self.changes_folder = gui.add_folder('Compare with previous plans', visible=False,
+                                             expand_by_default=False)
         with self.changes_folder:
             self.compare_dd = gui.add_dropdown('Compare with', [PREVIOUS])
             self.compare_path_cb = gui.add_checkbox('Show its tool path', False, hint='In orange')
             self.changes_md = gui.add_markdown('')
-        self.details_folder = gui.add_folder('Plan details and settings sent', visible=False)
+        self.details_folder = gui.add_folder('Plan details and settings sent', visible=False,
+                                             expand_by_default=False)
         with self.details_folder:
             self.detail_md = gui.add_markdown('')
             self.sent_md = gui.add_markdown('')

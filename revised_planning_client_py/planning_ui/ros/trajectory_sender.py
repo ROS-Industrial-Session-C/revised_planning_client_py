@@ -22,7 +22,7 @@ ACK_TIMEOUT = 0.5   # s to wait for the subscribers to acknowledge a sent trajec
 @dataclass(frozen=True)
 class TopicState:
     topic: str = ''       # the full name; '' when none is set
-    problem: str = 'no send topic is set'  # why nothing can be sent to it, or ''
+    problem: str = 'no topic is chosen'  # why nothing can be sent to it, or ''
     subscribers: int = 0  # matched ones: same type, compatible QoS
 
 
@@ -34,7 +34,7 @@ def full_name(text: str) -> str:
 
 def name_problem(topic: str, reserved: Iterable[str] = ()) -> str:
     if not topic:
-        return 'no send topic is set'
+        return 'no topic is chosen'
     try:
         validate_full_topic_name(topic)
     except InvalidTopicNameException as error:
@@ -106,7 +106,7 @@ class TrajectorySender:
 
     def _send(self, topic: str, message: JointTrajectory, done) -> None:
         if topic != self._topic or self._publisher is None:
-            done('refused', self.state.problem or 'the send topic changed: nothing was sent')
+            done('refused', self.state.problem or 'the chosen topic changed: nothing was published')
             return
         self._look()
         if self.state.problem:

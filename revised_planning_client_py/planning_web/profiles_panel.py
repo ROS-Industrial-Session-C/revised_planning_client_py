@@ -2,6 +2,7 @@
 program profile name, then one folder per task with the move profile and the program profile that
 the task reads under those names. A change is applied as soon as it is made."""
 
+import html
 import time
 from typing import Callable, Dict, List, Optional
 
@@ -20,6 +21,8 @@ NONE = '—'
 TYPING_PAUSE = 1.2  # s without a key before a typed value is applied
 SCOPE_TITLE = {MOVE: 'move', PROGRAM: 'program'}
 TRAJOPT_COMPOSITES = ('trajopt_default_composite', 'trajopt_ifopt_default_composite')
+# The colour of the band above each profile: move and composite profiles must be told apart.
+MOVE_COLOR, COMPOSITE_COLOR, OTHER_COLOR = '#1c7ed6', '#e8590c', '#868e96'
 
 
 def tasks_of(groups) -> List[tuple]:
@@ -75,7 +78,7 @@ class ProfilesPanel:
         self.tasks_box = gui.add_folder(None)
         with gui.add_folder('These entries as YAML', expand_by_default=False):
             self.yaml_md = gui.add_markdown('')
-        with gui.add_folder('Profiles file'):
+        with gui.add_folder('Profiles file', expand_by_default=False):
             self.save_txt = gui.add_text('Save as', 'tuned', hint='profiles/<name>_profile.yaml')
             self.save_btn = gui.add_button('Save profiles file')
             self.revert_btn = gui.add_button('Revert to the file', color='red')
@@ -347,7 +350,7 @@ class ProfilesPanel:
             absent = profile_type == SPLINE_MOVE and not view.exists and name != DEFAULT
             form.around = around
             form.update(view, overwrite, absent, kind)
-            heading.content = f'**{profile_type}**\n\n<small>{SCOPE_TITLE[scopes[key]]} profile · {name}</small>'
+            heading.content = band(profile_type, scopes[key], name, self._session.selected)
             note.content = _note(profile_type, name, view, views)
         for folder, number, task, own in self._folders:
             folder.label = _task_label(number, task, own, by_key)
@@ -369,7 +372,7 @@ class ProfilesPanel:
         tasks = tasks_of(groups_for(self._session.program.pipeline))
         for number, (task, own) in enumerate(tasks, 1):
             with self.tasks_box:
-                folder = self._gui.add_folder(_task_label(number, task, own, by_key))
+                folder = self._gui.add_folder(_task_label(number, task, own, by_key), expand_by_default=False)
             self._folders.append((folder, number, task, own))
             with folder:
                 drawn = 0
@@ -385,13 +388,36 @@ class ProfilesPanel:
                         if drawn:
                             self._gui.add_divider()
                         drawn += 1
-                        heading, note = self._gui.add_markdown(''), self._gui.add_markdown('')
+                        heading, note = self._gui.add_html(''), self._gui.add_markdown('')
 
                         def edited(control, typed, make, group=group):
                             self._post(lambda: self._edit(group, control, typed, make))
                         form = ProfileForm(self._gui, group.profile_type, by_key[key][1], around, edited,
                                            lambda control: control in self._pending, self._post)
                         self._forms[key] = (heading, note, form)
+
+
+def _band(color: str, title: str, lines: str) -> str:
+    """A coloured band. ``title`` and ``lines``: HTML."""
+    return (f'<div style="margin:0.35em 0.75em;padding:0.35em 0.6em;border-left:6px solid {color};'
+            f'border-radius:3px;background:{color}24;overflow-wrap:anywhere;line-height:1.35">'
+            f'<div style="font-weight:700;font-size:0.85rem;color:{color}">{title}</div>'
+            f'<div style="font-size:0.75rem">{lines}</div></div>')
+
+
+def band(profile_type: str, scope: str, name: str, waypoint: Optional[int]) -> str:
+    """The heading of one profile's controls. ``waypoint``: the index of the selected one."""
+    if scope == MOVE:
+        color, kind = MOVE_COLOR, 'MOVE PROFILE'
+        applies = 'one waypoint' if waypoint is None else f'waypoint {waypoint + 1}'
+    else:
+        applies = 'the whole program'
+        if profile_type.endswith('_composite'):
+            color, kind = COMPOSITE_COLOR, 'COMPOSITE PROFILE'
+        else:
+            color, kind = OTHER_COLOR, 'SOLVER PROFILE' if 'solver' in profile_type else 'PROGRAM PROFILE'
+    return _band(color, f'{kind} · {applies}',
+                 f'name <b>{html.escape(name)}</b><br><code>{html.escape(profile_type)}</code>')
 
 
 def _speed_warning(program, limit: tuple, faster: list) -> str:
